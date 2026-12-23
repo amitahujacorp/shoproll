@@ -44,29 +44,21 @@ class AuthService {
     return '$cleanUser@$cleanStore.shoproll.app';
   }
 
-  String buildSyntheticPassword(String pin) {
-    return 'pin_${pin.trim()}';
-  }
+  String buildSyntheticPassword(String pin) => 'pin_${pin.trim()}';
 
   Future<String> getOrCreateDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
     final existing = prefs.getString(_prefDeviceId);
-    if (existing != null && existing.isNotEmpty) {
-      return existing;
-    }
+    if (existing != null && existing.isNotEmpty) return existing;
+
     final rand = Random.secure();
-    final code = List.generate(16, (_) => rand.nextInt(16).toRadixString(16)).join();
-    final newId = 'dev_$code';
+    final hex = List.generate(16, (_) => rand.nextInt(16).toRadixString(16)).join();
+    final newId = 'dev_$hex';
     await prefs.setString(_prefDeviceId, newId);
     return newId;
   }
 
-  String getDeviceLabel() {
-    if (kIsWeb) {
-      return 'Mobile / Web Browser';
-    }
-    return 'Mobile App';
-  }
+  String getDeviceLabel() => kIsWeb ? 'Mobile / Web Browser' : 'Mobile App';
 
   Future> getSavedLoginHints() async {
     final prefs = await SharedPreferences.getInstance();
@@ -115,12 +107,9 @@ class AuthService {
     }
 
     try {
-      final email = buildSyntheticEmail(cleanUsername, cleanStoreCode);
-      final password = buildSyntheticPassword(pin);
-
       final cred = await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
+        email: buildSyntheticEmail(cleanUsername, cleanStoreCode),
+        password: buildSyntheticPassword(pin),
       );
       final uid = cred.user!.uid;
       final deviceId = await getOrCreateDeviceId();
@@ -149,15 +138,10 @@ class AuthService {
         boundDeviceLabel: getDeviceLabel(),
       );
 
-      // 1. Create store document (validated by setupKey in Firestore Rules)
       await _db.collection('stores').doc(cleanStoreCode).set(
             store.toMap(setupKey: setupKey.trim()),
           );
-
-      // 2. Create admin user profile
       await _db.collection('users').doc(uid).set(adminEmployee.toMap());
-
-      // 3. Create default shift (10:00 AM to 09:00 PM, 10m daily grace)
       await _db
           .collection('stores')
           .doc(cleanStoreCode)
@@ -176,7 +160,6 @@ class AuthService {
       });
 
       await _saveLoginHints(cleanStoreCode, cleanUsername);
-
       return LoginResult(
         status: LoginOutcomeStatus.success,
         message: 'Store $cleanStoreCode created successfully!',
@@ -195,7 +178,6 @@ class AuthService {
         message: e.message ?? 'Authentication failed (${e.code}).',
       );
     } on FirebaseException catch (e) {
-      // Clean up auth account if Firestore rejected the Master Owner Setup Key
       await _auth.currentUser?.delete();
       if (e.code == 'permission-denied') {
         return const LoginResult(
@@ -231,12 +213,9 @@ class AuthService {
     }
 
     try {
-      final email = buildSyntheticEmail(cleanUsername, cleanStoreCode);
-      final password = buildSyntheticPassword(pin);
-
       final cred = await _auth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
+        email: buildSyntheticEmail(cleanUsername, cleanStoreCode),
+        password: buildSyntheticPassword(pin),
       );
       final uid = cred.user!.uid;
 
@@ -258,12 +237,11 @@ class AuthService {
           message: 'This account has been deactivated (Separated). Contact Store Admin.',
         );
       }
-
       if (emp.status == 'long_leave') {
         await _auth.signOut();
         return const LoginResult(
           status: LoginOutcomeStatus.accountInactive,
-          message: 'Your account is paused while on Long Leave. Ask Admin to reactivate upon return.',
+          message: 'Your account is paused while on Long Leave. Ask Admin to reactivate.',
         );
       }
 
@@ -279,7 +257,6 @@ class AuthService {
       final store = StoreModel.fromMap(emp.storeId, storeSnap.data()!);
       final currentDeviceId = await getOrCreateDeviceId();
 
-      // Admins can sign in from any phone/PC without device lockouts
       if (emp.role != 'admin') {
         if (emp.boundDeviceId == null || emp.boundDeviceId!.isEmpty) {
           await _db.collection('users').doc(uid).update({
@@ -291,4 +268,139 @@ class AuthService {
           return const LoginResult(
             status: LoginOutcomeStatus.pendingDeviceApproval,
             message:
-                'Device registered for approval. Ask your Store Admin to approve & bind
+                'Device registered for approval. Ask your Store Admin to approve & bind this phone.',
+          );
+        }
+
+        if (emp.boundDeviceId != currentDeviceId) {
+          await _auth.signOut();
+          return const LoginResult(
+            status: LoginOutcomeStatus.deviceMismatch,
+            message:
+                'Security Lock: Account is bound to another phone. Ask Admin to unbind old phone.',
+          );
+        }
+      }
+
+      await _saveLoginHints(cleanStoreCode, cleanUsername);
+      return LoginResult(
+        status: LoginOutcomeStatus.success,
+        message: 'Welcome, ${emp.fullName}!',
+        employee: emp,
+        store: store,
+      );
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'invalid-credential' ||
+          e.code == 'user-not-found' ||
+          e.code == 'wrong-password') {
+        return const LoginResult(
+          status: LoginOutcomeStatus.error,
+          message: 'Invalid Store Code, Username, or PIN.',
+        );
+      }
+      return LoginResult(
+        status: LoginOutcomeStatus.error,
+        message: e.message ?? 'Sign-in error (${e.code}).',
+      );
+    } catch (e) {
+      return LoginResult(
+        status: LoginOutcomeStatus.error,
+        message: 'Login error: $e',
+      );
+    }
+  }
+
+  Future<String?> createStaffAccount({
+    required EmployeeModel newEmployee,
+    required String pin,
+    double openingAdvanceAmount = 0.0,
+    String openingAdvanceRemarks = '',
+  }) async {
+    FirebaseApp? secondaryApp;
+    try {
+      secondaryApp = await Firebase.initializeApp(
+        name: 'StaffCreator_${DateTime.now().millisecondsSinceEpoch}',
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+
+      final cred = await secondaryAuth.createUserWithEmailAndPassword(
+        email: buildSyntheticEmail(newEmployee.username, newEmployee.storeCode),
+        password: buildSyntheticPassword(pin),
+      );
+      final newUid = cred.user!.uid;
+
+      final employeeToSave = EmployeeModel(
+        uid: newUid,
+        storeId: newEmployee.storeId,
+        storeCode: newEmployee.storeCode,
+        fullName: newEmployee.fullName,
+        username: newEmployee.username,
+        mobileNumber: newEmployee.mobileNumber,
+        dateOfBirth: newEmployee.dateOfBirth,
+        role: newEmployee.role,
+        isTestAccount: newEmployee.isTestAccount,
+        shiftId: newEmployee.shiftId,
+        joinDate: newEmployee.joinDate,
+        weeklyPaidOffDay: newEmployee.weeklyPaidOffDay,
+        monthlyBaseSalary: newEmployee.monthlyBaseSalary,
+        payrollDivisorOverride: newEmployee.payrollDivisorOverride,
+        otHourlyRate: newEmployee.otHourlyRate,
+        otRateMode: newEmployee.otRateMode,
+        extraPayDayMultiplier: newEmployee.extraPayDayMultiplier,
+        monthlyGraceMinutes: newEmployee.monthlyGraceMinutes,
+        punchMode: newEmployee.punchMode,
+        status: 'active',
+        salaryHistory: [
+          SalaryRevision(
+            effectiveDate: newEmployee.joinDate,
+            monthlyBaseSalary: newEmployee.monthlyBaseSalary,
+            otHourlyRate: newEmployee.otHourlyRate,
+            remarks: 'Initial Joining Salary',
+          ),
+        ],
+      );
+
+      await _db.collection('users').doc(newUid).set(employeeToSave.toMap());
+
+      if (openingAdvanceAmount > 0) {
+        final todayStr = DateTime.now().toIso8601String().split('T').first;
+        await _db
+            .collection('stores')
+            .doc(newEmployee.storeId)
+            .collection('transactions')
+            .add({
+          'uid': newUid,
+          'employeeName': newEmployee.fullName,
+          'type': 'advance',
+          'amount': openingAdvanceAmount,
+          'date': todayStr,
+          'monthKey': todayStr.substring(0, 7),
+          'remarks': openingAdvanceRemarks.trim().isEmpty
+              ? 'Opening Advance Balance Carried Forward'
+              : openingAdvanceRemarks.trim(),
+          'loggedBy': _auth.currentUser?.uid ?? 'admin',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+
+      await secondaryAuth.signOut();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'email-already-in-use') {
+        return 'Username "${newEmployee.username}" is already taken in this store.';
+      }
+      return e.message ?? 'Could not create account (${e.code}).';
+    } catch (e) {
+      return 'Failed to create staff: $e';
+    } finally {
+      if (secondaryApp != null) {
+        await secondaryApp.delete();
+      }
+    }
+  }
+
+  Future<void> signOut() async {
+    await _auth.signOut();
+  }
+}
