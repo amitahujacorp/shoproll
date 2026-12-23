@@ -1,0 +1,55 @@
+name: Build and Deploy ShopRoll Web
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (Pinned Stable Version)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate missing Web platform files if needed
+        run: |
+          if [ ! -d "web" ]; then
+            flutter create . --platforms=web --project-name shoproll
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run Flutter Analyze (Diagnostic Check)
+        run: |
+          echo "## ShopRoll Build & Analyze Summary" >> $GITHUB_STEP_SUMMARY
+          if flutter analyze --no-fatal-infos > analyze_output.txt 2>&1; then
+            echo "✅ **Flutter Analyze:** Passed with 0 errors." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Flutter Analyze Failed:**" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            cat analyze_output.txt >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+      - name: Build Flutter Web Release
+        run: flutter build web --release
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          channelId: live
+          projectId: shoproll-38fd4
