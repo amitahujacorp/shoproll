@@ -1,9 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'firebase_options.dart';
+import 'models/employee_model.dart';
+import 'models/store_model.dart';
+import 'screens/auth_screen.dart';
+import 'services/auth_service.dart';
 
-const String kAppVersion = 'v0.1.0';
+const String kAppVersion = 'v0.2.0';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -22,13 +27,8 @@ class AppDiagnostics {
 
   static List<AppLogEntry> get logs => List.unmodifiable(_logs);
 
-  static void info(String message) {
-    _add('INFO', message);
-  }
-
-  static void error(String message) {
-    _add('ERROR', message);
-  }
+  static void info(String message) => _add('INFO', message);
+  static void error(String message) => _add('ERROR', message);
 
   static void _add(String level, String message) {
     _logs.insert(
@@ -44,7 +44,6 @@ class AppDiagnostics {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Global fallback UI to prevent blank grey screens on unexpected widget errors
   ErrorWidget.builder = (FlutterErrorDetails details) {
     AppDiagnostics.error('UI Render Error: ${details.exceptionAsString()}');
     return Material(
@@ -87,7 +86,6 @@ Future<void> main() async {
     );
     AppDiagnostics.info('Firebase initialized for shoproll-38fd4.');
 
-    // Enable offline persistence safely (handles multi-tab / private mode)
     try {
       FirebaseFirestore.instance.settings = const Settings(
         persistenceEnabled: true,
@@ -118,13 +116,135 @@ class ShopRollApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const SkeletonHealthScreen(),
+      home: const SessionGate(),
     );
   }
 }
 
-class SkeletonHealthScreen extends StatelessWidget {
-  const SkeletonHealthScreen({super.key});
+class SessionGate extends StatefulWidget {
+  const SessionGate({super.key});
+
+  @override
+  State<SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<SessionGate> {
+  final AuthService _authService = AuthService();
+
+  bool _loadingProfile = true;
+  EmployeeModel? _employee;
+  StoreModel? _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    setState(() => _loadingProfile = true);
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        setState(() {
+          _employee = null;
+          _store = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+
+      final db = FirebaseFirestore.instance;
+      final userSnap = await db.collection('users').doc(user.uid).get();
+      if (!userSnap.exists || userSnap.data() == null) {
+        await _authService.signOut();
+        setState(() {
+          _employee = null;
+          _store = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+
+      final emp = EmployeeModel.fromMap(user.uid, userSnap.data()!);
+      final currentDeviceId = await _authService.getOrCreateDeviceId();
+
+      // Re-verify lifecycle & device binding on session restore
+      if (emp.status != 'active' ||
+          (emp.role != 'admin' &&
+              (emp.boundDeviceId == null ||
+                  emp.boundDeviceId != currentDeviceId))) {
+        await _authService.signOut();
+        setState(() {
+          _employee = null;
+          _store = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+
+      final storeSnap = await db.collection('stores').doc(emp.storeId).get();
+      if (!storeSnap.exists || storeSnap.data() == null) {
+        await _authService.signOut();
+        setState(() {
+          _employee = null;
+          _store = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+
+      setState(() {
+        _employee = emp;
+        _store = StoreModel.fromMap(emp.storeId, storeSnap.data()!);
+        _loadingProfile = false;
+      });
+    } catch (e) {
+      AppDiagnostics.error('Session restore failed: $e');
+      setState(() => _loadingProfile = false);
+    }
+  }
+
+  Future<void> _handleSignOut() async {
+    await _authService.signOut();
+    if (!mounted) return;
+    setState(() {
+      _employee = null;
+      _store = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loadingProfile) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_employee == null || _store == null) {
+      return AuthScreen(onAuthenticated: _restoreSession);
+    }
+
+    return StoreDashboardShell(
+      employee: _employee!,
+      store: _store!,
+      onSignOut: _handleSignOut,
+    );
+  }
+}
+
+class StoreDashboardShell extends StatelessWidget {
+  final EmployeeModel employee;
+  final StoreModel store;
+  final VoidCallback onSignOut;
+
+  const StoreDashboardShell({
+    super.key,
+    required this.employee,
+    required this.store,
+    required this.onSignOut,
+  });
 
   void _showVersionLog(BuildContext context) {
     showDialog<void>(
@@ -137,14 +257,22 @@ class SkeletonHealthScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.2.0 — Store Setup, Auth & Device Binding',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Multi-tenant Store registration with Master Setup Key'),
+              Text('• Store Code + Username + PIN login'),
+              Text('• Manual Admin Device Binding lock for staff'),
+              Text('• Persistent session restore across refreshes'),
+              SizedBox(height: 12),
+              Text(
                 'v0.1.0 — Foundation & Cloud Link',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
               Text('• Connected to Firebase project shoproll-38fd4'),
               Text('• Enabled safe multi-tab Firestore persistence'),
-              Text('• Added global grey-screen recovery guard'),
-              Text('• Added built-in Version Log & Diagnostics viewer'),
             ],
           ),
         ),
@@ -158,62 +286,33 @@ class SkeletonHealthScreen extends StatelessWidget {
     );
   }
 
-  void _showDiagnostics(BuildContext context) {
-    final entries = AppDiagnostics.logs;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('App Diagnostics Log'),
-        content: SizedBox(
-          width: 360,
-          child: entries.isEmpty
-              ? const Text('No log entries recorded yet.')
-              : SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: entries
-                        .map(
-                          (e) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              '[${e.level}] ${e.timestamp.hour.toString().padLeft(2, '0')}:${e.timestamp.minute.toString().padLeft(2, '0')}:${e.timestamp.second.toString().padLeft(2, '0')} — ${e.message}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: e.level == 'ERROR'
-                                    ? Colors.red.shade700
-                                    : Colors.black87,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final bool firebaseReady = Firebase.apps.isNotEmpty;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ShopRoll'),
-        centerTitle: true,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              store.storeName,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              'Code: ${store.storeCode} • ${employee.fullName} (${employee.role.toUpperCase()})',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
-            tooltip: 'Diagnostics Log',
-            icon: const Icon(Icons.bug_report_outlined),
-            onPressed: () => _showDiagnostics(context),
+            tooltip: 'Version Log ($kAppVersion)',
+            icon: const Icon(Icons.info_outline_rounded),
+            onPressed: () => _showVersionLog(context),
+          ),
+          IconButton(
+            tooltip: 'Sign Out',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: onSignOut,
           ),
         ],
       ),
@@ -222,7 +321,7 @@ class SkeletonHealthScreen extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Card(
                 elevation: 2,
                 child: Padding(
@@ -230,18 +329,15 @@ class SkeletonHealthScreen extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        firebaseReady
-                            ? Icons.verified_rounded
-                            : Icons.error_outline_rounded,
-                        size: 56,
-                        color: firebaseReady ? Colors.teal : Colors.red,
+                      const Icon(
+                        Icons.verified_user_rounded,
+                        size: 52,
+                        color: Color(0xFF0F766E),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                       Text(
-                        firebaseReady
-                            ? 'ShopRoll Cloud Connected'
-                            : 'Firebase Connection Issue',
+                        'Welcome to ${store.storeName}',
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -249,17 +345,23 @@ class SkeletonHealthScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        firebaseReady
-                            ? 'Project: shoproll-38fd4 • Ready for Store & Auth setup.'
-                            : 'Tap the bug icon at top right to inspect diagnostics.',
+                        'Signed in as ${employee.fullName} (@${employee.username})\n'
+                        'Role: ${employee.role.toUpperCase()} • Build $kAppVersion',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.black54),
                       ),
-                      const SizedBox(height: 20),
-                      OutlinedButton.icon(
-                        onPressed: () => _showVersionLog(context),
-                        icon: const Icon(Icons.history_rounded, size: 18),
-                        label: const Text('Build $kAppVersion • View Changelog'),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Store & Authentication foundation is live. Next step: adding Staff Management, Device Binding Approvals, Shifts & Store Geofence Settings.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
                     ],
                   ),
