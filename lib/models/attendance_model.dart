@@ -10,6 +10,8 @@ class AttendanceModel {
   final String shiftId;
   final DateTime? punchInTime;
   final DateTime? punchOutTime;
+  final int breakMinutes;
+  final DateTime? activeBreakStartTime;
   final double? punchInLat;
   final double? punchInLng;
   final double? punchInDistanceMeters;
@@ -33,6 +35,8 @@ class AttendanceModel {
     this.shiftId = 'default',
     this.punchInTime,
     this.punchOutTime,
+    this.breakMinutes = 0,
+    this.activeBreakStartTime,
     this.punchInLat,
     this.punchInLng,
     this.punchInDistanceMeters,
@@ -49,6 +53,7 @@ class AttendanceModel {
 
   bool get isClockedIn => punchInTime != null && punchOutTime == null;
   bool get isCompleted => punchInTime != null && punchOutTime != null;
+  bool get isOnBreak => isClockedIn && activeBreakStartTime != null;
 
   factory AttendanceModel.fromMap(String id, Map<String, dynamic> map) {
     return AttendanceModel(
@@ -61,6 +66,8 @@ class AttendanceModel {
       shiftId: (map['shiftId'] ?? 'default').toString(),
       punchInTime: _toDateTime(map['punchInTime']),
       punchOutTime: _toDateTime(map['punchOutTime']),
+      breakMinutes: _toInt(map['breakMinutes'], 0),
+      activeBreakStartTime: _toDateTime(map['activeBreakStartTime']),
       punchInLat: _toDoubleOrNull(map['punchInLat']),
       punchInLng: _toDoubleOrNull(map['punchInLng']),
       punchInDistanceMeters: _toDoubleOrNull(map['punchInDistanceMeters']),
@@ -88,6 +95,10 @@ class AttendanceModel {
             punchInTime != null ? Timestamp.fromDate(punchInTime!) : null,
         'punchOutTime':
             punchOutTime != null ? Timestamp.fromDate(punchOutTime!) : null,
+        'breakMinutes': breakMinutes,
+        'activeBreakStartTime': activeBreakStartTime != null
+            ? Timestamp.fromDate(activeBreakStartTime!)
+            : null,
         'punchInLat': punchInLat,
         'punchInLng': punchInLng,
         'punchInDistanceMeters': punchInDistanceMeters,
@@ -124,4 +135,59 @@ class AttendanceModel {
     if (val is num) return val.toDouble();
     return double.tryParse(val.toString());
   }
+}
+
+class ShopDayOverrideModel {
+  final String date; // YYYY-MM-DD
+  final String monthKey; // YYYY-MM
+  final String type; // 'normal' | 'early_close' | 'late_open' | 'holiday'
+  final int? actualOpenHour;
+  final int? actualOpenMinute;
+  final int? actualCloseHour;
+  final int? actualCloseMinute;
+  final String reason;
+
+  const ShopDayOverrideModel({
+    required this.date,
+    required this.monthKey,
+    this.type = 'normal',
+    this.actualOpenHour,
+    this.actualOpenMinute,
+    this.actualCloseHour,
+    this.actualCloseMinute,
+    this.reason = '',
+  });
+
+  factory ShopDayOverrideModel.fromMap(String dateId, Map<String, dynamic> map) {
+    return ShopDayOverrideModel(
+      date: dateId,
+      monthKey: (map['monthKey'] ?? dateId.substring(0, 7)).toString(),
+      type: (map['type'] ?? 'normal').toString(),
+      actualOpenHour: map['actualOpenHour'] != null
+          ? AttendanceModel._toInt(map['actualOpenHour'], 10)
+          : null,
+      actualOpenMinute: map['actualOpenMinute'] != null
+          ? AttendanceModel._toInt(map['actualOpenMinute'], 0)
+          : null,
+      actualCloseHour: map['actualCloseHour'] != null
+          ? AttendanceModel._toInt(map['actualCloseHour'], 21)
+          : null,
+      actualCloseMinute: map['actualCloseMinute'] != null
+          ? AttendanceModel._toInt(map['actualCloseMinute'], 0)
+          : null,
+      reason: (map['reason'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'date': date,
+        'monthKey': monthKey,
+        'type': type,
+        'actualOpenHour': actualOpenHour,
+        'actualOpenMinute': actualOpenMinute,
+        'actualCloseHour': actualCloseHour,
+        'actualCloseMinute': actualCloseMinute,
+        'reason': reason.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
 }
