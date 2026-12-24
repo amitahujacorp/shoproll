@@ -21,6 +21,8 @@ class AttendanceModel {
   final int lateMinutes;
   final int earlyLeaveMinutes;
   final int overtimeMinutes;
+  final int pendingOvertimeMinutes;
+  final String otApprovalStatus; // 'none' | 'pending' | 'approved' | 'rejected'
   final double workedHours;
   final String status; // 'present' | 'half_day' | 'absent' | 'paid_off' | 'leave'
   final bool isManualOverride;
@@ -47,6 +49,8 @@ class AttendanceModel {
     this.lateMinutes = 0,
     this.earlyLeaveMinutes = 0,
     this.overtimeMinutes = 0,
+    this.pendingOvertimeMinutes = 0,
+    this.otApprovalStatus = 'none',
     this.workedHours = 0.0,
     this.status = 'present',
     this.isManualOverride = false,
@@ -57,6 +61,8 @@ class AttendanceModel {
   bool get isCompleted => punchInTime != null && punchOutTime != null;
   bool get isOnBreak => isClockedIn && activeBreakStartTime != null;
   int get totalShortfallMinutes => lateMinutes + earlyLeaveMinutes;
+  bool get hasPendingOvertime =>
+      otApprovalStatus == 'pending' && pendingOvertimeMinutes > 0;
 
   factory AttendanceModel.fromMap(String id, Map<String, dynamic> map) {
     return AttendanceModel(
@@ -80,6 +86,8 @@ class AttendanceModel {
       lateMinutes: _toInt(map['lateMinutes'], 0),
       earlyLeaveMinutes: _toInt(map['earlyLeaveMinutes'], 0),
       overtimeMinutes: _toInt(map['overtimeMinutes'], 0),
+      pendingOvertimeMinutes: _toInt(map['pendingOvertimeMinutes'], 0),
+      otApprovalStatus: (map['otApprovalStatus'] ?? 'none').toString(),
       workedHours: _toDouble(map['workedHours'], 0.0),
       status: (map['status'] ?? 'present').toString(),
       isManualOverride: map['isManualOverride'] == true,
@@ -112,6 +120,8 @@ class AttendanceModel {
         'lateMinutes': lateMinutes,
         'earlyLeaveMinutes': earlyLeaveMinutes,
         'overtimeMinutes': overtimeMinutes,
+        'pendingOvertimeMinutes': pendingOvertimeMinutes,
+        'otApprovalStatus': otApprovalStatus,
         'workedHours': workedHours,
         'status': status,
         'isManualOverride': isManualOverride,
