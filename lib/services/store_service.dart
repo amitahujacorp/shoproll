@@ -70,6 +70,11 @@ class StoreService {
   Future<void> updateEmployeeProfile(EmployeeModel emp) async {
     await _db.collection('users').doc(emp.uid).update(emp.toMap());
   }
+  Future<void> updateEmployeePhoto(String uid, String? photoBase64) async {
+    await _db.collection('users').doc(uid).update({
+      'photoBase64': photoBase64,
+    });
+  }
 
   Future<void> addSalaryRevision({
     required EmployeeModel emp,
