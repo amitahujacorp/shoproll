@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -10,6 +8,7 @@ import '../models/payroll_models.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import 'attendance_service.dart';
+import 'web_download.dart';
 
 typedef DayOverrideMap = Map<String, ShopDayOverrideModel>;
 typedef LockedSlipMap = Map<String, MonthlyPayslipSummary>;
@@ -496,7 +495,6 @@ class PayrollService {
       } else if (t.type == 'deduction') {
         deductionTotal += t.amount;
       } else if (t.type == 'adjustment') {
-        // Positive adjustment adds to earnings; negative adjustment deducts
         if (t.amount >= 0) {
           bonusTotal += t.amount;
         } else {
@@ -710,10 +708,11 @@ class PayrollService {
       );
     }
 
-    final bytes = Uint8List.fromList(utf8.encode(buf.toString()));
-    await Printing.sharePdf(
-      bytes: bytes,
+    downloadTextFile(
+      content: buf.toString(),
       filename: '${store.storeCode}_Payroll_$monthKey.csv',
+      mimeType: 'text/csv;charset=utf-8',
+      includeUtf8Bom: true,
     );
   }
 
