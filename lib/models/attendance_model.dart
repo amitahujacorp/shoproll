@@ -19,6 +19,7 @@ class AttendanceModel {
   final double? punchOutLng;
   final double? punchOutDistanceMeters;
   final int lateMinutes;
+  final int earlyLeaveMinutes;
   final int overtimeMinutes;
   final double workedHours;
   final String status; // 'present' | 'half_day' | 'absent' | 'paid_off' | 'leave'
@@ -44,6 +45,7 @@ class AttendanceModel {
     this.punchOutLng,
     this.punchOutDistanceMeters,
     this.lateMinutes = 0,
+    this.earlyLeaveMinutes = 0,
     this.overtimeMinutes = 0,
     this.workedHours = 0.0,
     this.status = 'present',
@@ -54,6 +56,7 @@ class AttendanceModel {
   bool get isClockedIn => punchInTime != null && punchOutTime == null;
   bool get isCompleted => punchInTime != null && punchOutTime != null;
   bool get isOnBreak => isClockedIn && activeBreakStartTime != null;
+  int get totalShortfallMinutes => lateMinutes + earlyLeaveMinutes;
 
   factory AttendanceModel.fromMap(String id, Map<String, dynamic> map) {
     return AttendanceModel(
@@ -75,6 +78,7 @@ class AttendanceModel {
       punchOutLng: _toDoubleOrNull(map['punchOutLng']),
       punchOutDistanceMeters: _toDoubleOrNull(map['punchOutDistanceMeters']),
       lateMinutes: _toInt(map['lateMinutes'], 0),
+      earlyLeaveMinutes: _toInt(map['earlyLeaveMinutes'], 0),
       overtimeMinutes: _toInt(map['overtimeMinutes'], 0),
       workedHours: _toDouble(map['workedHours'], 0.0),
       status: (map['status'] ?? 'present').toString(),
@@ -106,6 +110,7 @@ class AttendanceModel {
         'punchOutLng': punchOutLng,
         'punchOutDistanceMeters': punchOutDistanceMeters,
         'lateMinutes': lateMinutes,
+        'earlyLeaveMinutes': earlyLeaveMinutes,
         'overtimeMinutes': overtimeMinutes,
         'workedHours': workedHours,
         'status': status,
