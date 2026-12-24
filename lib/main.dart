@@ -16,7 +16,7 @@ import 'services/attendance_service.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.5';
+const String kAppVersion = 'v0.5.6';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -172,8 +172,12 @@ class _SessionGateState extends State<SessionGate> {
   Future<void> _restoreSession() async {
     setState(() => _loadingProfile = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
+      final savedUid = await _authService.getSavedSessionUserUid();
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      final lookupUid =
+          (savedUid != null && savedUid.isNotEmpty) ? savedUid : firebaseUser?.uid;
+
+      if (lookupUid == null || lookupUid.isEmpty) {
         setState(() {
           _employee = null;
           _store = null;
@@ -182,8 +186,12 @@ class _SessionGateState extends State<SessionGate> {
         return;
       }
 
+      if (firebaseUser == null) {
+        await FirebaseAuth.instance.signInAnonymously();
+      }
+
       final db = FirebaseFirestore.instance;
-      final userSnap = await db.collection('users').doc(user.uid).get();
+      final userSnap = await db.collection('users').doc(lookupUid).get();
       if (!userSnap.exists || userSnap.data() == null) {
         await _authService.signOut();
         setState(() {
@@ -194,7 +202,7 @@ class _SessionGateState extends State<SessionGate> {
         return;
       }
 
-      final emp = EmployeeModel.fromMap(user.uid, userSnap.data()!);
+      final emp = EmployeeModel.fromMap(lookupUid, userSnap.data()!);
       final currentDeviceId = await _authService.getOrCreateDeviceId();
 
       if (emp.status != 'active' ||
@@ -379,6 +387,15 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.6 — Unified Instant PIN Auth & Zero-Lockout Recovery',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text(
+                  '• Eliminated dual-password drift: Admin & Staff PIN resets take effect immediately on any device'),
+              Text('• Reliable session restoration across desktop & installed PWA'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.5 — Always-Visible @Username in Top Bar & Edit Profile',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
@@ -394,21 +411,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               Text(
                   '• Fixed CSV payroll export & JSON backup downloads for Excel / Google Sheets'),
               Text('• Added built-in Quick-Start Help Guide (?) in top bar'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.3 — Notification Bell, Adjustable OT Approval, 24h Clock & Round-Off',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text(
-                  '• Top-bar Notification Bell with live badge for OT, Devices, Missing Out & Birthdays'),
-              Text(
-                  '• Adjustable Overtime Approval dialog (-15m/+15m + live Rs. preview)'),
-              Text(
-                  '• Weekday names (Thu, 2026-12-24) & full 24-hour clock (HH:mm)'),
-              Text(
-                  '• Past-date unclosed punches show MISSING OUT instead of ON FLOOR'),
-              Text('• Final Payroll Adjustment & 1-tap Round-Off with remarks'),
             ],
           ),
         ),
