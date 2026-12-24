@@ -21,7 +21,8 @@ class StoreService {
       final list = snap.docs
           .map((d) => EmployeeModel.fromMap(d.id, d.data()))
           .toList();
-      list.sort((a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
+      list.sort(
+          (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
       return list;
     });
   }
@@ -95,6 +96,62 @@ class StoreService {
     await _db.collection('users').doc(uid).update({
       'photoBase64': photoBase64,
     });
+  }
+
+  Future<void> deleteTestEmployee(EmployeeModel emp) async {
+    if (!emp.isTestAccount || emp.role == 'admin') return;
+    final storeRef = _db.collection('stores').doc(emp.storeId);
+
+    final attSnap = await storeRef
+        .collection('attendance')
+        .where('uid', isEqualTo: emp.uid)
+        .get();
+    for (final d in attSnap.docs) {
+      await d.reference.delete();
+    }
+
+    final txSnap = await storeRef
+        .collection('transactions')
+        .where('uid', isEqualTo: emp.uid)
+        .get();
+    for (final d in txSnap.docs) {
+      await d.reference.delete();
+    }
+
+    await _db.collection('users').doc(emp.uid).delete();
+  }
+
+  Future<void> resetStoreDataForGoLive({
+    required String storeId,
+    required bool deleteTestUsers,
+  }) async {
+    final storeRef = _db.collection('stores').doc(storeId);
+    final subcollections = [
+      'attendance',
+      'transactions',
+      'day_overrides',
+      'payroll_snapshots',
+    ];
+
+    for (final sub in subcollections) {
+      final snap = await storeRef.collection(sub).get();
+      for (final d in snap.docs) {
+        await d.reference.delete();
+      }
+    }
+
+    if (deleteTestUsers) {
+      final usersSnap = await _db
+          .collection('users')
+          .where('storeId', isEqualTo: storeId)
+          .get();
+      for (final d in usersSnap.docs) {
+        final data = d.data();
+        if (data['isTestAccount'] == true && data['role'] != 'admin') {
+          await d.reference.delete();
+        }
+      }
+    }
   }
 
   Future<void> addSalaryRevision({
