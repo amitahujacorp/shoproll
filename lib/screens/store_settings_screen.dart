@@ -1,13 +1,11 @@
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:printing/printing.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import '../services/attendance_service.dart';
 import '../services/payroll_service.dart';
 import '../services/store_service.dart';
+import '../services/web_download.dart';
 
 class StoreSettingsScreen extends StatefulWidget {
   final StoreModel store;
@@ -210,13 +208,13 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     try {
       final jsonStr =
           await _storeService.exportFullStoreBackupJson(widget.store.storeId);
-      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
       final dateStr = AttendanceService.formatDateKey(DateTime.now());
-      await Printing.sharePdf(
-        bytes: bytes,
+      downloadTextFile(
+        content: jsonStr,
         filename: 'ShopRoll_${widget.store.storeCode}_Backup_$dateStr.json',
+        mimeType: 'application/json;charset=utf-8',
       );
-      _toast('Exported complete store backup JSON!');
+      _toast('Downloaded complete store backup (.JSON)!');
     } catch (e) {
       _toast('Backup export failed: $e', isError: true);
     } finally {
