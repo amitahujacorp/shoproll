@@ -8,7 +8,6 @@ import '../models/payroll_models.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import '../services/attendance_service.dart';
-import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 
 class TodayFloorScreen extends StatefulWidget {
@@ -28,7 +27,6 @@ class TodayFloorScreen extends StatefulWidget {
 class _TodayFloorScreenState extends State<TodayFloorScreen> {
   final AttendanceService _attService = AttendanceService();
   final StoreService _storeService = StoreService();
-  final PayrollService _payrollService = PayrollService();
 
   DateTime _selectedDate = DateTime.now();
   String _statusFilter = 'all';
@@ -314,7 +312,6 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   @override
   Widget build(BuildContext context) {
     final dateKey = AttendanceService.formatDateKey(_selectedDate);
-    final monthKey = dateKey.substring(0, 7);
 
     return StreamBuilder<List<ShiftModel>>(
       stream: _storeService.streamShifts(widget.store.storeId),
@@ -339,53 +336,26 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 final myTodayRecord = recByUid[widget.currentUser.uid];
 
                 if (!_isAdminOrMgr) {
-                  return StreamBuilder<List<AttendanceModel>>(
-                    stream: _payrollService.streamMonthlyAttendance(
-                      widget.store.storeId,
-                      monthKey,
-                    ),
-                    builder: (context, mAttSnap) {
-                      return StreamBuilder<List<StaffTransactionModel>>(
-                        stream: _payrollService.streamMonthlyTransactions(
-                          widget.store.storeId,
-                          monthKey,
+                  return ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      _buildSelfPunchCard(myShift, myTodayRecord, dayOverride),
+                      const SizedBox(height: 12),
+                      Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFFDCE5E2)),
                         ),
-                        builder: (context, mTxSnap) {
-                          return StreamBuilder<DayOverrideMap>(
-                            stream: _payrollService.streamMonthlyDayOverrides(
-                              widget.store.storeId,
-                              monthKey,
-                            ),
-                            builder: (context, mOvSnap) {
-                              final liveSlip =
-                                  _payrollService.calculateEmployeePayroll(
-                                store: widget.store,
-                                emp: widget.currentUser,
-                                shift: myShift,
-                                monthKey: monthKey,
-                                allAttendance: mAttSnap.data ?? const [],
-                                allTransactions: mTxSnap.data ?? const [],
-                                dayOverrides: mOvSnap.data ?? const {},
-                                includeLiveTodayShift: true,
-                              );
-
-                              return ListView(
-                                padding: const EdgeInsets.all(14),
-                                children: [
-                                  _buildSelfPunchCard(
-                                    myShift,
-                                    myTodayRecord,
-                                    dayOverride,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _buildEmployeeLiveEarningsCard(liveSlip),
-                                ],
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
+                        child: const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Text(
+                            'Salary & payslip details are private. Open the "My Payroll" tab at the bottom to check your own monthly summary and PDF slip.',
+                            style: TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 }
 
@@ -403,15 +373,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         }
                         return false;
                       }
-                      if (e.status == 'long_leave') {
-                        if (e.leaveStartDate != null &&
-                            e.leaveEndDate != null &&
-                            e.leaveStartDate!.isNotEmpty &&
-                            e.leaveEndDate!.isNotEmpty &&
-                            dateKey.compareTo(e.leaveStartDate!) >= 0 &&
-                            dateKey.compareTo(e.leaveEndDate!) <= 0) {
-                          return false;
-                        }
+                      if (e.status == 'long_leave' || e.status == 'on_hold') {
+                        return false;
                       }
                       return true;
                     }).toList();
@@ -492,115 +455,6 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           },
         );
       },
-    );
-  }
-
-  Widget _buildEmployeeLiveEarningsCard(MonthlyPayslipSummary slip) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.account_balance_wallet_rounded,
-                    color: Color(0xFF0B5E58), size: 22),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'My Earnings Till Now (${slip.monthKey})',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE6F4F1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    slip.payrollModeUsed.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0B5E58),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE6F4F1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Estimated Net Earned',
-                        style: TextStyle(fontSize: 12, color: Colors.black54),
-                      ),
-                      Text(
-                        'Includes live shift & paid offs',
-                        style: TextStyle(fontSize: 10, color: Colors.black45),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '₹${slip.netPayable.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0B5E58),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _timeBox(
-                    'NET HOURS',
-                    '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _timeBox(
-                    'PAYABLE DAYS',
-                    slip.payableDays.toStringAsFixed(1),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _timeBox(
-                    'ADVANCES',
-                    '₹${slip.advanceTotal.toStringAsFixed(0)}',
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 
