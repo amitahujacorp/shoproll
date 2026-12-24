@@ -41,6 +41,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late int _defaultWeeklyOff;
   late bool _allowMgrTx;
   late bool _allowMgrEdits;
+  late bool _requireOtApproval;
 
   bool _capturingGps = false;
   bool _saving = false;
@@ -66,6 +67,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _defaultWeeklyOff = s.defaultWeeklyPaidOffDay;
     _allowMgrTx = s.allowManagerTransactions;
     _allowMgrEdits = s.allowManagerPunchEdits;
+    _requireOtApproval = s.requireOvertimeApproval;
   }
 
   @override
@@ -97,6 +99,19 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     int endMins = endH * 60 + endM;
     if (endMins <= startMins) endMins += 24 * 60;
     return double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
+  }
+
+  Future<TimeOfDay?> _pickTime24(BuildContext ctx, TimeOfDay initial) {
+    return showTimePicker(
+      context: ctx,
+      initialTime: initial,
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+    );
   }
 
   Future<void> _captureCurrentStoreLocation() async {
@@ -176,6 +191,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         defaultWeeklyPaidOffDay: _defaultWeeklyOff,
         allowManagerTransactions: _allowMgrTx,
         allowManagerPunchEdits: _allowMgrEdits,
+        requireOvertimeApproval: _requireOtApproval,
       );
 
       await _storeService.updateStoreSettings(updated);
@@ -324,7 +340,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               Text(
                 _selectedPayrollType != widget.store.payrollType
                     ? 'Safe Transition (Option A): Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode starts $nextMonth-01.'
-                    : 'Active mode:${widget.store.payrollType.toUpperCase()}. Late + early-out minutes pool against monthly grace and deduct at exact hourly rate.',
+                    : 'Active mode: ${widget.store.payrollType.toUpperCase()}. Late + early-out minutes pool against monthly grace and deduct at exact hourly rate.',
                 style: TextStyle(
                   fontSize: 11,
                   color: _selectedPayrollType != widget.store.payrollType
@@ -414,6 +430,18 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     : null,
               ),
               const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Require Approval for Overtime'),
+                subtitle: const Text(
+                  'Queue extra hours in the Notification Bell so Admin/Manager can approve or adjust minutes before paying',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _requireOtApproval,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _requireOtApproval = v)
+                    : null,
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Allow Managers to Log Advances & Bonuses'),
@@ -645,10 +673,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () async {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime:
-                                  TimeOfDay(hour: startH, minute: startM),
+                            final picked = await _pickTime24(
+                              ctx,
+                              TimeOfDay(hour: startH, minute: startM),
                             );
                             if (picked != null) {
                               setDialogState(() {
@@ -665,9 +692,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () async {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime: TimeOfDay(hour: endH, minute: endM),
+                            final picked = await _pickTime24(
+                              ctx,
+                              TimeOfDay(hour: endH, minute: endM),
                             );
                             if (picked != null) {
                               setDialogState(() {
@@ -704,7 +731,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     controller: graceCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Daily Grace Buffer (mins — set 0 for monthly pool only)',
+                      labelText:
+                          'Daily Grace Buffer (mins — set 0 for monthly pool only)',
                       border: OutlineInputBorder(),
                     ),
                   ),
