@@ -542,8 +542,8 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        initialValue: _payrollType,
+                     DropdownButtonFormField<String>(
+                        value: _payrollType,
                         decoration: const InputDecoration(
                           labelText: 'Default Payroll System',
                           border: OutlineInputBorder(),
