@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/attendance_model.dart';
 import '../models/employee_model.dart';
 import '../models/payroll_models.dart';
@@ -28,9 +32,17 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   final PayrollService _payrollService = PayrollService();
 
   DateTime _selectedDate = DateTime.now();
-  String _searchQuery = '';
-  String _statusFilter = 'all'; // 'all' | 'on_floor' | 'completed' | 'not_in'
+  String _statusFilter = 'all';
   bool _punchBusy = false;
+  Timer? _liveTicker;
+
+  bool get _isAdmin => widget.currentUser.role == 'admin';
+  bool get _isAdminOrMgr =>
+      widget.currentUser.role == 'admin' || widget.currentUser.role == 'manager';
+  bool get _canEditPunches =>
+      _isAdmin ||
+      (widget.currentUser.role == 'manager' &&
+          widget.store.allowManagerPunchEdits);
 
   bool get _isToday {
     final now = DateTime.now();
@@ -39,10 +51,19 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
         _selectedDate.day == now.day;
   }
 
-  bool get _canEditPunches =>
-      widget.currentUser.role == 'admin' ||
-      (widget.currentUser.role == 'manager' &&
-          widget.store.allowManagerPunchEdits);
+  @override
+  void initState() {
+    super.initState();
+    _liveTicker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveTicker?.cancel();
+    super.dispose();
+  }
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -50,7 +71,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -58,101 +79,412 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
   String _fmtTime(DateTime? dt) {
     if (dt == null) return '--:--';
-    final h = dt.hour;
-    final m = dt.minute.toString().padLeft(2, '0');
-    final period = h >= 12 ? 'PM' : 'AM';
-    final h12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
-    return '${h12.toString().padLeft(2, '0')}:$m $period';
+    return AttendanceService.formatTime24(dt);
   }
 
-  String _fmt12Hour(int h, int m) {
-    final period = h >= 12 ? 'PM' : 'AM';
-    final h12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
-    return '${h12.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')} $period';
+  String _fmt24Hour(int h, int m) {
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }
 
-  ShiftModel _resolveShift(EmployeeModel emp, List<ShiftModel> shifts) {
+  Future<TimeOfDay?> _pickTime24(BuildContext ctx, TimeOfDay initial) {
+    return showTimePicker(
+      context: ctx,
+      initialTime: initial,
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+    );
+  }
+
+  ShiftModel _resolveShiftFor(EmployeeModel emp, List<ShiftModel> shifts) {
     for (final s in shifts) {
       if (s.shiftId == emp.shiftId) return s;
     }
-    if (shifts.isNotEmpty) return shifts.first;
-    return const ShiftModel(shiftId: 'default', name: 'Regular Store Shift');
+    return shifts.isNotEmpty
+        ? shifts.first
+        : const ShiftModel(shiftId: 'default', name: 'Regular Shift');
+  }
+
+  Widget _buildMiniAvatar(EmployeeModel emp, Color accent) {
+    Uint8List? bytes;
+    if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty) {
+      try {
+        bytes = base64Decode(emp.photoBase64!);
+      } catch (_) {
+        bytes = null;
+      }
+    }
+
+    return CircleAvatar(
+      radius: 19,
+      backgroundColor: accent.withValues(alpha: 0.14),
+      backgroundImage: bytes != null ? MemoryImage(bytes) : null,
+      child: bytes == null
+          ? Text(
+              emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
+              style: TextStyle(fontWeight: FontWeight.bold, color: accent),
+            )
+          : null,
+    );
+  }
+
+  Future<void> _handlePunchIn(ShiftModel shift) async {
+    setState(() => _punchBusy = true);
+    final res = await _attService.punchIn(
+      employee: widget.currentUser,
+      store: widget.store,
+      shift: shift,
+    );
+    if (!mounted) return;
+    setState(() => _punchBusy = false);
+    _toast(res.message, isError: !res.success);
+  }
+
+  Future<void> _handlePunchOut(
+    ShiftModel shift,
+    AttendanceModel existingRecord,
+  ) async {
+    setState(() => _punchBusy = true);
+    final res = await _attService.punchOut(
+      employee: widget.currentUser,
+      store: widget.store,
+      shift: shift,
+      existingRecord: existingRecord,
+    );
+    if (!mounted) return;
+    setState(() => _punchBusy = false);
+    _toast(res.message, isError: !res.success);
+  }
+
+  Future<void> _handleToggleBreak(AttendanceModel record) async {
+    setState(() => _punchBusy = true);
+    final res = await _attService.toggleBreak(
+      storeId: widget.store.storeId,
+      record: record,
+    );
+    if (!mounted) return;
+    setState(() => _punchBusy = false);
+    _toast(res.message, isError: !res.success);
+  }
+
+  void _openOvertimeAdjustDialog(EmployeeModel emp, AttendanceModel rec) {
+    final minsCtrl = TextEditingController(
+      text: rec.pendingOvertimeMinutes.toString(),
+    );
+    final remarkCtrl = TextEditingController(text: rec.remarks);
+    bool saving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentMins =
+              (int.tryParse(minsCtrl.text) ?? 0).clamp(0, 600);
+          final estRupees = (currentMins / 60.0) * emp.otHourlyRate;
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                Expanded(child: Text('Overtime Approval — ${emp.fullName}')),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Date: ${AttendanceService.formatDateKeyWithDay(rec.date)} • Detected Extra: +${rec.pendingOvertimeMinutes} mins',
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      IconButton.outlined(
+                        onPressed: () {
+                          final next = (currentMins - 15).clamp(0, 600);
+                          minsCtrl.text = next.toString();
+                          setDialogState(() {});
+                        },
+                        icon: const Icon(Icons.remove_rounded),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: minsCtrl,
+                          textAlign: TextAlign.center,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onChanged: (_) => setDialogState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Approved OT Mins',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.outlined(
+                        onPressed: () {
+                          final next = (currentMins + 15).clamp(0, 600);
+                          minsCtrl.text = next.toString();
+                          setDialogState(() {});
+                        },
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Approved Payout: $currentMins mins → ₹${estRupees.toStringAsFixed(0)} (@ ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr)',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Color(0xFF0B5E58),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: remarkCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Approval Note (Optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() => saving = true);
+                        await _attService.rejectOvertime(
+                          storeId: widget.store.storeId,
+                          recordId: rec.recordId,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        _toast('Rejected overtime for ${emp.fullName}');
+                      },
+                child: const Text('Reject (0m)',
+                    style: TextStyle(color: Colors.red)),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() => saving = true);
+                        await _attService.approveOrAdjustOvertime(
+                          storeId: widget.store.storeId,
+                          recordId: rec.recordId,
+                          approvedMinutes: currentMins,
+                          remarkNote: remarkCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        _toast(
+                            'Approved $currentMins mins OT for ${emp.fullName}');
+                      },
+                child: Text(saving ? 'Saving...' : 'Approve $currentMins m'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final dateKey = AttendanceService.formatDateKey(_selectedDate);
-    final currentMonthKey = PayrollService.formatMonthKey(DateTime.now());
-    final isAdminOrMgr = widget.currentUser.role == 'admin' ||
-        widget.currentUser.role == 'manager';
+    final monthKey = dateKey.substring(0, 7);
 
     return StreamBuilder<List<ShiftModel>>(
       stream: _storeService.streamShifts(widget.store.storeId),
       builder: (context, shiftSnap) {
         final shifts = shiftSnap.data ?? const <ShiftModel>[];
+        final myShift = _resolveShiftFor(widget.currentUser, shifts);
 
-        return StreamBuilder<List<EmployeeModel>>(
-          stream: _storeService.streamEmployees(widget.store.storeId),
-          builder: (context, empSnap) {
-            final activeStaff = (empSnap.data ?? const <EmployeeModel>[])
-                .where((e) => e.status == 'active')
-                .toList();
+        return StreamBuilder<ShopDayOverrideModel?>(
+          stream: _attService.streamDayOverride(widget.store.storeId, dateKey),
+          builder: (context, ovSnap) {
+            final dayOverride = ovSnap.data;
 
-            return StreamBuilder<ShopDayOverrideModel?>(
-              stream: _attService.streamDayOverride(
-                widget.store.storeId,
-                dateKey,
-              ),
-              builder: (context, overrideSnap) {
-                final dayOverride = overrideSnap.data;
+            return StreamBuilder<List<AttendanceModel>>(
+              stream:
+                  _attService.streamDailyAttendance(widget.store.storeId, dateKey),
+              builder: (context, attSnap) {
+                final dailyRecords = attSnap.data ?? const <AttendanceModel>[];
+                final recByUid = <String, AttendanceModel>{
+                  for (final r in dailyRecords) r.uid: r,
+                };
 
-                return StreamBuilder<List<AttendanceModel>>(
-                  stream: _attService.streamDailyAttendance(
-                    widget.store.storeId,
-                    dateKey,
-                  ),
-                  builder: (context, attSnap) {
-                    final records = attSnap.data ?? const <AttendanceModel>[];
-                    final recByUid = <String, AttendanceModel>{
-                      for (final r in records) r.uid: r,
-                    };
+                final myTodayRecord = recByUid[widget.currentUser.uid];
 
-                    final myTodayRecord = recByUid[widget.currentUser.uid];
-                    final myShift = _resolveShift(widget.currentUser, shifts);
-
-                    return Scaffold(
-                      backgroundColor: const Color(0xFFF4F7F6),
-                      body: ListView(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                        children: [
-                          if (_isToday) ...[
-                            _buildSelfPunchCard(myTodayRecord, myShift),
-                            const SizedBox(height: 10),
-                            _buildLiveEarningsCard(myShift, currentMonthKey),
-                          ],
-                          if (isAdminOrMgr) ...[
-                            const SizedBox(height: 12),
-                            _buildDateAndSummaryHeader(
-                              activeStaff,
-                              recByUid,
-                              dateKey,
-                              dayOverride,
+                if (!_isAdminOrMgr) {
+                  return StreamBuilder<List<AttendanceModel>>(
+                    stream: _payrollService.streamMonthlyAttendance(
+                      widget.store.storeId,
+                      monthKey,
+                    ),
+                    builder: (context, mAttSnap) {
+                      return StreamBuilder<List<StaffTransactionModel>>(
+                        stream: _payrollService.streamMonthlyTransactions(
+                          widget.store.storeId,
+                          monthKey,
+                        ),
+                        builder: (context, mTxSnap) {
+                          return StreamBuilder<DayOverrideMap>(
+                            stream: _payrollService.streamMonthlyDayOverrides(
+                              widget.store.storeId,
+                              monthKey,
                             ),
-                            const SizedBox(height: 10),
-                            _buildFloorList(
-                              activeStaff,
-                              recByUid,
-                              shifts,
-                              dateKey,
-                            ),
-                          ] else if (!_isToday) ...[
-                            const SizedBox(height: 20),
-                            const Center(
-                              child: Text('Switch back to Today to punch in or out.'),
-                            ),
-                          ],
-                        ],
-                      ),
+                            builder: (context, mOvSnap) {
+                              final liveSlip =
+                                  _payrollService.calculateEmployeePayroll(
+                                store: widget.store,
+                                emp: widget.currentUser,
+                                shift: myShift,
+                                monthKey: monthKey,
+                                allAttendance: mAttSnap.data ?? const [],
+                                allTransactions: mTxSnap.data ?? const [],
+                                dayOverrides: mOvSnap.data ?? const {},
+                                includeLiveTodayShift: true,
+                              );
+
+                              return ListView(
+                                padding: const EdgeInsets.all(14),
+                                children: [
+                                  _buildSelfPunchCard(
+                                    myShift,
+                                    myTodayRecord,
+                                    dayOverride,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _buildEmployeeLiveEarningsCard(liveSlip),
+                                ],
+                              );
+                            },
+                          );
+                        },
+                      );
+                    },
+                  );
+                }
+
+                return StreamBuilder<List<EmployeeModel>>(
+                  stream: _storeService.streamEmployees(widget.store.storeId),
+                  builder: (context, empSnap) {
+                    final allEmployees =
+                        empSnap.data ?? const <EmployeeModel>[];
+                    final activeStaff = allEmployees.where((e) {
+                      if (e.status == 'separated') {
+                        if (e.lastWorkingDate != null &&
+                            e.lastWorkingDate!.isNotEmpty &&
+                            dateKey.compareTo(e.lastWorkingDate!) <= 0) {
+                          return true;
+                        }
+                        return false;
+                      }
+                      if (e.status == 'long_leave') {
+                        if (e.leaveStartDate != null &&
+                            e.leaveEndDate != null &&
+                            e.leaveStartDate!.isNotEmpty &&
+                            e.leaveEndDate!.isNotEmpty &&
+                            dateKey.compareTo(e.leaveStartDate!) >= 0 &&
+                            dateKey.compareTo(e.leaveEndDate!) <= 0) {
+                          return false;
+                        }
+                      }
+                      return true;
+                    }).toList();
+
+                    int onFloorCount = 0;
+                    int completedCount = 0;
+                    int missingOutCount = 0;
+                    int lateCount = 0;
+                    int notInCount = 0;
+
+                    for (final emp in activeStaff) {
+                      final rec = recByUid[emp.uid];
+                      if (rec == null || rec.punchInTime == null) {
+                        if (rec == null || rec.status == 'absent') {
+                          notInCount++;
+                        }
+                      } else if (rec.isClockedIn) {
+                        if (_isToday) {
+                          onFloorCount++;
+                        } else {
+                          missingOutCount++;
+                        }
+                        if (rec.lateMinutes > 0) lateCount++;
+                      } else {
+                        completedCount++;
+                        if (rec.lateMinutes > 0) lateCount++;
+                      }
+                    }
+
+                    final filteredStaff = activeStaff.where((emp) {
+                      final rec = recByUid[emp.uid];
+                      switch (_statusFilter) {
+                        case 'on_floor':
+                          return rec != null && rec.isClockedIn;
+                        case 'late':
+                          return rec != null && rec.lateMinutes > 0;
+                        case 'not_in':
+                          return rec == null ||
+                              (rec.punchInTime == null &&
+                                  rec.status == 'absent');
+                        default:
+                          return true;
+                      }
+                    }).toList();
+
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                      children: [
+                        _buildSelfPunchCard(myShift, myTodayRecord, dayOverride),
+                        const SizedBox(height: 12),
+                        _buildDateAndOverrideBar(dateKey, dayOverride),
+                        const SizedBox(height: 10),
+                        _buildFloorSummaryCard(
+                          total: activeStaff.length,
+                          onFloor: _isToday ? onFloorCount : missingOutCount,
+                          firstStatLabel: _isToday ? 'On Floor' : 'Missing Out',
+                          firstStatColor: _isToday
+                              ? const Color(0xFF15803D)
+                              : Colors.red.shade700,
+                          completed: completedCount,
+                          late: lateCount,
+                          notIn: notInCount,
+                        ),
+                        const SizedBox(height: 10),
+                        for (final emp in filteredStaff)
+                          _buildStaffFloorRow(
+                            emp: emp,
+                            shift: _resolveShiftFor(emp, shifts),
+                            rec: recByUid[emp.uid],
+                            dateKey: dateKey,
+                          ),
+                      ],
                     );
                   },
                 );
@@ -164,112 +496,13 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     );
   }
 
-  Widget _buildLiveEarningsCard(ShiftModel myShift, String monthKey) {
-    return StreamBuilder<List<AttendanceModel>>(
-      stream: _payrollService.streamMonthlyAttendance(
-        widget.store.storeId,
-        monthKey,
-      ),
-      builder: (context, monthAttSnap) {
-        return StreamBuilder<List<StaffTransactionModel>>(
-          stream: _payrollService.streamMonthlyTransactions(
-            widget.store.storeId,
-            monthKey,
-          ),
-          builder: (context, monthTxSnap) {
-            return StreamBuilder<DayOverrideMap>(
-              stream: _payrollService.streamMonthlyDayOverrides(
-                widget.store.storeId,
-                monthKey,
-              ),
-              builder: (context, ovSnap) {
-                final slip = _payrollService.calculateEmployeePayroll(
-                  store: widget.store,
-                  emp: widget.currentUser,
-                  shift: myShift,
-                  monthKey: monthKey,
-                  allAttendance: monthAttSnap.data ?? const <AttendanceModel>[],
-                  allTransactions:
-                      monthTxSnap.data ?? const <StaffTransactionModel>[],
-                  dayOverrides:
-                      ovSnap.data ?? const <String, ShopDayOverrideModel>{},
-                  includeLiveTodayShift: true,
-                );
-
-                return Card(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.currency_rupee_rounded,
-                                color: Color(0xFF0F766E), size: 20),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Earned Till Now ($monthKey • ${slip.payrollModeUsed.toUpperCase()})',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '₹${slip.netPayable.toStringAsFixed(0)}',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.teal.shade800,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              'Gross Earned: ₹${slip.grossEarnings.toStringAsFixed(0)}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            Text(
-                              'Net Hours: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            if (slip.advanceTotal > 0)
-                              Text(
-                                'Advances: -₹${slip.advanceTotal.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.deepOrange.shade700),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildSelfPunchCard(AttendanceModel? myRecord, ShiftModel myShift) {
-    final isClockedIn = myRecord?.isClockedIn == true;
-    final isCompleted = myRecord?.isCompleted == true;
-    final isOnBreak = myRecord?.isOnBreak == true;
-
+  Widget _buildEmployeeLiveEarningsCard(MonthlyPayslipSummary slip) {
     return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -277,73 +510,249 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.fingerprint_rounded,
-                    color: Color(0xFF0F766E), size: 26),
+                const Icon(Icons.account_balance_wallet_rounded,
+                    color: Color(0xFF0B5E58), size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'My Earnings Till Now (${slip.monthKey})',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE6F4F1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    slip.payrollModeUsed.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0B5E58),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE6F4F1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Estimated Net Earned',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                      Text(
+                        'Includes live shift & paid offs',
+                        style: TextStyle(fontSize: 10, color: Colors.black45),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '₹${slip.netPayable.toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0B5E58),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _timeBox(
+                    'NET HOURS',
+                    '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _timeBox(
+                    'PAYABLE DAYS',
+                    slip.payableDays.toStringAsFixed(1),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _timeBox(
+                    'ADVANCES',
+                    '₹${slip.advanceTotal.toStringAsFixed(0)}',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelfPunchCard(
+    ShiftModel shift,
+    AttendanceModel? todayRec,
+    ShopDayOverrideModel? dayOverride,
+  ) {
+    final now = DateTime.now();
+    final isClockedIn = todayRec != null && todayRec.isClockedIn;
+    final isCompleted = todayRec != null && todayRec.isCompleted;
+    final isOnBreak = todayRec != null && todayRec.isOnBreak;
+
+    int liveBreakMins = todayRec?.breakMinutes ?? 0;
+    if (isOnBreak && todayRec.activeBreakStartTime != null) {
+      liveBreakMins +=
+          now.difference(todayRec.activeBreakStartTime!).inMinutes.clamp(0, 300);
+    }
+
+    String liveDurationText = '--';
+    if (todayRec != null && todayRec.punchInTime != null) {
+      final end = todayRec.punchOutTime ?? now;
+      final netMins =
+          (end.difference(todayRec.punchInTime!).inMinutes - liveBreakMins)
+              .clamp(0, 1440);
+      final h = netMins ~/ 60;
+      final m = netMins % 60;
+      liveDurationText = '${h}h ${m}m';
+    }
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                _buildMiniAvatar(widget.currentUser, const Color(0xFF0B5E58)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'My Attendance (${AttendanceService.formatDateKey(DateTime.now())})',
+                        '${widget.currentUser.fullName} • ${AttendanceService.formatDateWithDay(now)}',
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        '${myShift.name} • ${myShift.formattedWindow}',
+                        '${shift.name} (${shift.formattedWindow})',
                         style: const TextStyle(
                             fontSize: 12, color: Colors.black54),
                       ),
                     ],
                   ),
                 ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: isOnBreak
+                        ? Colors.amber.shade100
+                        : (isClockedIn
+                            ? const Color(0xFFDCFCE7)
+                            : (isCompleted
+                                ? const Color(0xFFDBEAFE)
+                                : Colors.grey.shade200)),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    isOnBreak
+                        ? 'ON BREAK'
+                        : (isClockedIn
+                            ? 'ON FLOOR'
+                            : (isCompleted ? 'SHIFT DONE' : 'NOT PUNCHED')),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: isOnBreak
+                          ? Colors.amber.shade900
+                          : (isClockedIn
+                              ? const Color(0xFF15803D)
+                              : (isCompleted
+                                  ? const Color(0xFF1E3A5F)
+                                  : Colors.black54)),
+                    ),
+                  ),
+                ),
               ],
             ),
+            if (dayOverride != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Text(
+                  '${dayOverride.summaryLabel}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.amber.shade900,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: _timeBox('PUNCH IN', _fmtTime(myRecord?.punchInTime)),
+                  child: _timeBox('PUNCH IN', _fmtTime(todayRec?.punchInTime)),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  child: _timeBox(
-                    'BREAK',
-                    myRecord != null ? '${myRecord.breakMinutes}m' : '0m',
-                  ),
+                  child: _timeBox('BREAK', '${liveBreakMins}m'),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  child: _timeBox('PUNCH OUT', _fmtTime(myRecord?.punchOutTime)),
+                  child: _timeBox('PUNCH OUT', _fmtTime(todayRec?.punchOutTime)),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
-                  child: _timeBox(
-                    'NET HRS',
-                    myRecord != null && myRecord.workedHours > 0
-                        ? '${myRecord.workedHours.toStringAsFixed(1)}h'
-                        : '--',
-                  ),
+                  child: _timeBox('NET HRS', liveDurationText),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            if (isCompleted)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.teal.shade50,
-                  borderRadius: BorderRadius.circular(10),
+            const SizedBox(height: 12),
+            if (!isClockedIn && !isCompleted)
+              FilledButton.icon(
+                onPressed: _punchBusy ? null : () => _handlePunchIn(shift),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF15803D),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                child: Text(
-                  'Shift completed (${myRecord!.workedHours.toStringAsFixed(1)} net hrs${myRecord.overtimeMinutes > 0 ? " • +${myRecord.overtimeMinutes}m OT" : ""}).',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: Colors.teal.shade800,
-                  ),
+                icon: const Icon(Icons.login_rounded),
+                label: Text(
+                  _punchBusy ? 'Checking GPS...' : 'Punch In Now',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               )
             else if (isClockedIn)
@@ -353,76 +762,59 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _punchBusy
                           ? null
-                          : () async {
-                              setState(() => _punchBusy = true);
-                              final res = await _attService.toggleBreak(
-                                storeId: widget.store.storeId,
-                                record: myRecord!,
-                              );
-                              if (!mounted) return;
-                              setState(() => _punchBusy = false);
-                              _toast(res.message);
-                            },
-                      icon: Icon(isOnBreak
-                          ? Icons.play_arrow_rounded
-                          : Icons.free_breakfast_outlined),
-                      label: Text(isOnBreak ? 'End Break' : 'Start Break'),
+                          : () => _handleToggleBreak(todayRec),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        foregroundColor: Colors.amber.shade900,
+                        side: BorderSide(color: Colors.amber.shade700),
+                      ),
+                      icon: Icon(
+                        isOnBreak
+                            ? Icons.play_arrow_rounded
+                            : Icons.free_breakfast_rounded,
+                        size: 20,
+                      ),
+                      label: Text(
+                        isOnBreak ? 'End Break' : 'Start Break',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    flex: 2,
                     child: FilledButton.icon(
                       onPressed: _punchBusy
                           ? null
-                          : () async {
-                              setState(() => _punchBusy = true);
-                              final res = await _attService.punchOut(
-                                employee: widget.currentUser,
-                                store: widget.store,
-                                shift: myShift,
-                                existingRecord: myRecord!,
-                              );
-                              if (!mounted) return;
-                              setState(() => _punchBusy = false);
-                              _toast(res.message, isError: !res.success);
-                            },
+                          : () => _handlePunchOut(shift, todayRec),
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.deepOrange.shade700,
+                        backgroundColor: const Color(0xFFC2410C),
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
-                      icon: const Icon(Icons.logout_rounded),
+                      icon: const Icon(Icons.logout_rounded, size: 20),
                       label: Text(
-                        _punchBusy ? 'Verifying GPS...' : 'Punch Out Now',
+                        _punchBusy ? 'Checking...' : 'Punch Out',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
                   ),
                 ],
               )
             else
-              FilledButton.icon(
-                onPressed: _punchBusy
-                    ? null
-                    : () async {
-                        setState(() => _punchBusy = true);
-                        final res = await _attService.punchIn(
-                          employee: widget.currentUser,
-                          store: widget.store,
-                          shift: myShift,
-                        );
-                        if (!mounted) return;
-                        setState(() => _punchBusy = false);
-                        _toast(res.message, isError: !res.success);
-                      },
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE6F4F1),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                icon: const Icon(Icons.login_rounded),
-                label: Text(
-                  _punchBusy
-                      ? 'Verifying Store GPS...'
-                      : 'Punch In Now (Geofenced)',
-                  style: const TextStyle(fontSize: 15),
+                child: Text(
+                  todayRec.hasPendingOvertime
+                      ? 'Shift completed • ${todayRec.workedHours}h net • +${todayRec.pendingOvertimeMinutes}m OT awaiting approval'
+                      : 'Shift completed • ${todayRec.workedHours}h net${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0B5E58),
+                  ),
                 ),
               ),
           ],
@@ -433,190 +825,155 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
   Widget _timeBox(String label, String value) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F7F6),
+        color: const Color(0xFFF6F9F8),
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2ECE9)),
       ),
       child: Column(
         children: [
-          Text(label,
-              style: const TextStyle(fontSize: 9, color: Colors.black54)),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.bold,
+              color: Colors.black54,
+            ),
+          ),
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDateAndSummaryHeader(
-    List<EmployeeModel> staff,
-    Map<String, AttendanceModel> recByUid,
+  Widget _buildDateAndOverrideBar(
     String dateKey,
     ShopDayOverrideModel? dayOverride,
   ) {
-    int onFloor = 0;
-    int completed = 0;
-    int lateCount = 0;
-
-    for (final emp in staff) {
-      final rec = recByUid[emp.uid];
-      if (rec != null) {
-        if (rec.isClockedIn) onFloor++;
-        if (rec.isCompleted) completed++;
-        if (rec.lateMinutes > 0) lateCount++;
-      }
-    }
-    final notIn = staff.length - onFloor - completed;
+    final now = DateTime.now();
+    final isFutureDate =
+        DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day)
+            .isAfter(DateTime(now.year, now.month, now.day));
 
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
           children: [
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.chevron_left_rounded),
-                  onPressed: () => setState(() {
-                    _selectedDate =
-                        _selectedDate.subtract(const Duration(days: 1));
-                  }),
-                ),
-                Expanded(
-                  child: InkWell(
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _selectedDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime.now().add(const Duration(days: 365)),
-                      );
-                      if (picked != null) {
-                        setState(() => _selectedDate = picked);
-                      }
-                    },
-                    child: Column(
-                      children: [
-                        Text(
-                          _isToday ? 'Today\'s Floor ($dateKey)' : dateKey,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const Text(
-                          'Tap date to pick any past or upcoming day',
-                          style: TextStyle(fontSize: 11, color: Colors.black54),
-                        ),
-                      ],
+            IconButton(
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () {
+                setState(() {
+                  _selectedDate =
+                      _selectedDate.subtract(const Duration(days: 1));
+                });
+              },
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _selectedDate,
+                    firstDate: DateTime(2025),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked != null) {
+                    setState(() => _selectedDate = picked);
+                  }
+                },
+                child: Column(
+                  children: [
+                    Text(
+                      _isToday
+                          ? 'Floor (${AttendanceService.formatDateWithDay(_selectedDate)})'
+                          : isFutureDate
+                              ? 'Scheduled (${AttendanceService.formatDateWithDay(_selectedDate)})'
+                              : 'Log (${AttendanceService.formatDateWithDay(_selectedDate)})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
-                  ),
+                    Text(
+                      dayOverride != null
+                          ? dayOverride.summaryLabel
+                          : 'Normal Store Hours • Tap for Calendar',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: dayOverride != null
+                            ? Colors.deepOrange.shade800
+                            : Colors.black54,
+                        fontWeight: dayOverride != null
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () => setState(() {
-                    _selectedDate = _selectedDate.add(const Duration(days: 1));
-                  }),
-                ),
-              ],
+              ),
             ),
-            if (_canEditPunches) ...[
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: () =>
-                    _openShopTimingOverrideDialog(dateKey, dayOverride),
+            IconButton(
+              icon: const Icon(Icons.chevron_right_rounded),
+              onPressed: () {
+                setState(() {
+                  _selectedDate = _selectedDate.add(const Duration(days: 1));
+                });
+              },
+            ),
+            if (_isAdmin)
+              TextButton.icon(
+                onPressed: () => _openDayOverrideDialog(dateKey, dayOverride),
                 icon: const Icon(Icons.store_mall_directory_outlined, size: 17),
-                label: Text(
-                  dayOverride == null
-                      ? 'Shop Timing ($dateKey): Normal — Tap to Customize'
-                      : '${dayOverride.summaryLabel}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
-                  style: const TextStyle(fontSize: 12),
-                ),
+                label: const Text('Timing', style: TextStyle(fontSize: 12)),
               ),
-            ],
-            const Divider(height: 16),
-            Row(
-              children: [
-                Expanded(
-                    child: _statTile('On Floor', '$onFloor', Colors.teal)),
-                Expanded(
-                    child: _statTile('Completed', '$completed', Colors.indigo)),
-                Expanded(
-                    child: _statTile('Late', '$lateCount', Colors.orange)),
-                Expanded(
-                    child: _statTile('Not In', '$notIn', Colors.blueGrey)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              onChanged: (v) => setState(() => _searchQuery = v.trim()),
-              decoration: InputDecoration(
-                hintText: 'Filter floor by staff name...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _filterChip('All (${staff.length})', 'all'),
-                  const SizedBox(width: 6),
-                  _filterChip('On Floor ($onFloor)', 'on_floor'),
-                  const SizedBox(width: 6),
-                  _filterChip('Punched Out ($completed)', 'completed'),
-                  const SizedBox(width: 6),
-                  _filterChip('Not In ($notIn)', 'not_in'),
-                ],
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  void _openShopTimingOverrideDialog(
+  void _openDayOverrideDialog(
     String dateKey,
     ShopDayOverrideModel? existing,
   ) {
-    String type = existing?.type ?? 'custom_hours';
-    if (type == 'normal') type = 'custom_hours';
+    String mode = (existing == null || existing.type == 'normal')
+        ? 'normal'
+        : (existing.type == 'holiday' ? 'holiday' : 'custom_hours');
 
     bool hasLateOpen = existing?.hasLateOpen ?? false;
     int openH = existing?.actualOpenHour ?? 11;
-    int openM = existing?.actualOpenMinute ?? 30;
+    int openM = existing?.actualOpenMinute ?? 0;
 
     bool hasCustomClose = existing?.hasCustomClose ?? false;
     int closeH = existing?.actualCloseHour ?? 19;
     int closeM = existing?.actualCloseMinute ?? 0;
 
-    bool confirmUnusualAm = false;
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final unusualOpenAm = hasLateOpen && openH < 7;
-          final unusualCloseAm = hasCustomClose && closeH >= 1 && closeH < 12;
-          final hasAmWarning =
-              type == 'custom_hours' && (unusualOpenAm || unusualCloseAm);
+          final isAmClose = hasCustomClose && closeH < 12;
 
           return AlertDialog(
             title: Row(
               children: [
-                Expanded(child: Text('Shop Timing ($dateKey)')),
+                Expanded(
+                  child: Text(
+                    'Shop Timing (${AttendanceService.formatDateKeyWithDay(dateKey)})',
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(ctx).pop(),
@@ -629,141 +986,132 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DropdownButtonFormField<String>(
-                    value: type,
+                    value: mode,
                     decoration: const InputDecoration(
-                      labelText: 'Day Operating Mode',
+                      labelText: 'Day Schedule Mode',
                       border: OutlineInputBorder(),
                     ),
                     items: const [
                       DropdownMenuItem(
+                        value: 'normal',
+                        child: Text('Normal Shift Hours (Default)'),
+                      ),
+                      DropdownMenuItem(
                         value: 'custom_hours',
-                        child: Text('Custom Open / Close Hours'),
+                        child:
+                            Text('Custom Opening / Closing Hours (Combined)'),
                       ),
                       DropdownMenuItem(
                         value: 'holiday',
-                        child: Text('Paid Store Holiday (Full Day Credit)'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'normal',
-                        child: Text('Reset to Normal Store Hours'),
+                        child: Text('Full Paid Store Holiday (Festival/Bandh)'),
                       ),
                     ],
                     onChanged: (v) {
-                      if (v != null) setDialogState(() => type = v);
+                      if (v != null) {
+                        setDialogState(() {
+                          mode = v;
+                          if (mode == 'custom_hours' &&
+                              !hasLateOpen &&
+                              !hasCustomClose) {
+                            hasLateOpen = true;
+                          }
+                        });
+                      }
                     },
                   ),
-                  if (type == 'custom_hours') ...[
-                    const SizedBox(height: 8),
+                  if (mode == 'custom_hours') ...[
+                    const SizedBox(height: 12),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: hasLateOpen,
-                      title: const Text('Shop Opened Late'),
+                      title: const Text(
+                        'Shop Opened Late',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
                       subtitle: const Text(
-                        'Waives late arrival & credits morning hours',
+                        'Waives late arrival penalties before actual open time',
                         style: TextStyle(fontSize: 11),
                       ),
-                      onChanged: (v) => setDialogState(() {
-                        hasLateOpen = v ?? false;
-                        confirmUnusualAm = false;
-                      }),
+                      onChanged: (v) =>
+                          setDialogState(() => hasLateOpen = v ?? false),
                     ),
                     if (hasLateOpen)
                       OutlinedButton.icon(
                         onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime: TimeOfDay(hour: openH, minute: openM),
+                          final picked = await _pickTime24(
+                            ctx,
+                            TimeOfDay(hour: openH, minute: openM),
                           );
                           if (picked != null) {
                             setDialogState(() {
                               openH = picked.hour;
                               openM = picked.minute;
-                              confirmUnusualAm = false;
                             });
                           }
                         },
                         icon: const Icon(Icons.access_time_rounded, size: 17),
                         label: Text(
-                            'Actual Open Time: ${_fmt12Hour(openH, openM)}'),
+                            'Actual Opening Time: ${_fmt24Hour(openH, openM)}'),
                       ),
-                    const Divider(height: 12),
+                    const Divider(height: 16),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: hasCustomClose,
-                      title: const Text('Shop Closed Early or Late'),
+                      title: const Text(
+                        'Shop Closed Early or Late',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
                       subtitle: const Text(
-                        'Early close credits remaining shift; late close shifts OT start',
+                        'Credits early-closure hours or shifts OT start to late close',
                         style: TextStyle(fontSize: 11),
                       ),
-                      onChanged: (v) => setDialogState(() {
-                        hasCustomClose = v ?? false;
-                        confirmUnusualAm = false;
-                      }),
+                      onChanged: (v) =>
+                          setDialogState(() => hasCustomClose = v ?? false),
                     ),
-                    if (hasCustomClose)
+                    if (hasCustomClose) ...[
                       OutlinedButton.icon(
                         onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime:
-                                TimeOfDay(hour: closeH, minute: closeM),
+                          final picked = await _pickTime24(
+                            ctx,
+                            TimeOfDay(hour: closeH, minute: closeM),
                           );
                           if (picked != null) {
                             setDialogState(() {
                               closeH = picked.hour;
                               closeM = picked.minute;
-                              confirmUnusualAm = false;
                             });
                           }
                         },
                         icon: const Icon(Icons.access_time_rounded, size: 17),
                         label: Text(
-                            'Actual Close Time: ${_fmt12Hour(closeH, closeM)}'),
+                            'Actual Closing Time: ${_fmt24Hour(closeH, closeM)}'),
                       ),
-                    if (hasAmWarning) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          border: Border.all(color: Colors.red.shade300),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Unusual AM Time Detected! Did you mean PM instead of AM?',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.red.shade900,
-                              ),
+                      if (isAmClose)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Note: ${_fmt24Hour(closeH, closeM)} is morning (00:00–11:59). For evening, choose 18:00–22:00.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.red.shade700,
+                              fontWeight: FontWeight.w600,
                             ),
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              value: confirmUnusualAm,
-                              title: const Text(
-                                'Yes, this AM time is intentional',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                              onChanged: (v) => setDialogState(
-                                  () => confirmUnusualAm = v ?? false),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
                     ],
                   ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: reasonCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Reason (e.g. Heavy Rain / Festival / Bandh)',
-                      border: OutlineInputBorder(),
+                  if (mode != 'normal') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason (e.g. Rain, Festival, Stock Audit)',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -773,42 +1121,35 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: (hasAmWarning && !confirmUnusualAm)
-                    ? null
-                    : () async {
-                        final model = ShopDayOverrideModel(
-                          date: dateKey,
-                          monthKey: dateKey.substring(0, 7),
-                          type: type,
-                          hasLateOpen:
-                              type == 'custom_hours' ? hasLateOpen : false,
-                          actualOpenHour:
-                              (type == 'custom_hours' && hasLateOpen)
-                                  ? openH
-                                  : null,
-                          actualOpenMinute:
-                              (type == 'custom_hours' && hasLateOpen)
-                                  ? openM
-                                  : null,
-                          hasCustomClose:
-                              type == 'custom_hours' ? hasCustomClose : false,
-                          actualCloseHour:
-                              (type == 'custom_hours' && hasCustomClose)
-                                  ? closeH
-                                  : null,
-                          actualCloseMinute:
-                              (type == 'custom_hours' && hasCustomClose)
-                                  ? closeM
-                                  : null,
-                          reason: reasonCtrl.text,
-                        );
-                        await _attService.saveDayOverride(
-                            widget.store.storeId, model);
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        _toast('Saved shop timing rule for $dateKey');
-                      },
-                child: const Text('Save Rule'),
+                onPressed: () async {
+                  await _attService.saveDayOverride(
+                    widget.store.storeId,
+                    ShopDayOverrideModel(
+                      date: dateKey,
+                      monthKey: dateKey.substring(0, 7),
+                      type: mode,
+                      hasLateOpen: mode == 'custom_hours' ? hasLateOpen : false,
+                      actualOpenHour:
+                          (mode == 'custom_hours' && hasLateOpen) ? openH : null,
+                      actualOpenMinute:
+                          (mode == 'custom_hours' && hasLateOpen) ? openM : null,
+                      hasCustomClose:
+                          mode == 'custom_hours' ? hasCustomClose : false,
+                      actualCloseHour: (mode == 'custom_hours' && hasCustomClose)
+                          ? closeH
+                          : null,
+                      actualCloseMinute:
+                          (mode == 'custom_hours' && hasCustomClose)
+                              ? closeM
+                              : null,
+                      reason: reasonCtrl.text,
+                    ),
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                  _toast('Updated store timing for $dateKey');
+                },
+                child: const Text('Save Timing'),
               ),
             ],
           );
@@ -817,162 +1158,221 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     );
   }
 
-  Widget _statTile(String label, String count, Color color) {
-    return Column(
-      children: [
-        Text(
-          count,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
+  Widget _buildFloorSummaryCard({
+    required int total,
+    required int onFloor,
+    required String firstStatLabel,
+    required Color firstStatColor,
+    required int completed,
+    required int late,
+    required int notIn,
+  }) {
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _statTile(
+                    firstStatLabel,
+                    '$onFloor/$total',
+                    firstStatColor,
+                    'on_floor',
+                  ),
+                ),
+                Expanded(
+                  child: _statTile(
+                    'Done',
+                    '$completed',
+                    const Color(0xFF1E3A5F),
+                    'all',
+                  ),
+                ),
+                Expanded(
+                  child: _statTile(
+                    'Late',
+                    '$late',
+                    const Color(0xFFC2410C),
+                    'late',
+                  ),
+                ),
+                Expanded(
+                  child: _statTile(
+                    'Not In',
+                    '$notIn',
+                    Colors.red.shade700,
+                    'not_in',
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-        Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-      ],
+      ),
     );
   }
 
-  Widget _filterChip(String label, String val) {
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      selected: _statusFilter == val,
-      onSelected: (_) => setState(() => _statusFilter = val),
-      visualDensity: VisualDensity.compact,
-    );
-  }
-
-  Widget _buildFloorList(
-    List<EmployeeModel> staff,
-    Map<String, AttendanceModel> recByUid,
-    List<ShiftModel> shifts,
-    String dateKey,
-  ) {
-    final filtered = staff.where((emp) {
-      if (_searchQuery.isNotEmpty &&
-          !emp.fullName.toLowerCase().contains(_searchQuery.toLowerCase())) {
-        return false;
-      }
-      final rec = recByUid[emp.uid];
-      switch (_statusFilter) {
-        case 'on_floor':
-          return rec?.isClockedIn == true;
-        case 'completed':
-          return rec?.isCompleted == true;
-        case 'not_in':
-          return rec == null || rec.punchInTime == null;
-        default:
-          return true;
-      }
-    }).toList();
-
-    if (filtered.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(
-          child: Text('No staff members match this filter.',
-              style: TextStyle(color: Colors.black54)),
+  Widget _statTile(String label, String val, Color color, String filterKey) {
+    final active = _statusFilter == filterKey;
+    return InkWell(
+      onTap: () => setState(() {
+        _statusFilter = active ? 'all' : filterKey;
+      }),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? color.withValues(alpha: 0.12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
         ),
-      );
-    }
-
-    return Column(
-      children: [
-        for (final emp in filtered)
-          _buildStaffFloorRow(
-            emp,
-            recByUid[emp.uid],
-            _resolveShift(emp, shifts),
-            dateKey,
-          ),
-      ],
+        child: Column(
+          children: [
+            Text(
+              val,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(label,
+                style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildStaffFloorRow(
-    EmployeeModel emp,
-    AttendanceModel? rec,
-    ShiftModel shift,
-    String dateKey,
-  ) {
-    final isWeeklyOff = emp.weeklyPaidOffDay == _selectedDate.weekday;
-    String badgeText = isWeeklyOff ? 'WEEKLY OFF' : 'NOT IN';
-    Color badgeColor = isWeeklyOff ? Colors.blueGrey : Colors.red.shade700;
+  Widget _buildStaffFloorRow({
+    required EmployeeModel emp,
+    required ShiftModel shift,
+    required AttendanceModel? rec,
+    required String dateKey,
+  }) {
+    String statusText = 'NOT IN';
+    Color statusColor = Colors.black45;
+    String subLine =
+        '${shift.name}${emp.isTestAccount ? " • TEST USER" : ""}';
 
     if (rec != null) {
-      if (rec.isClockedIn) {
-        badgeText = rec.isOnBreak ? 'ON BREAK' : 'ON FLOOR';
-        badgeColor =
-            rec.isOnBreak ? Colors.amber.shade900 : Colors.teal.shade700;
+      if (rec.status == 'paid_off') {
+        statusText = 'PAID OFF';
+        statusColor = const Color(0xFF1E3A5F);
+        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Weekly Paid Off';
+      } else if (rec.status == 'leave') {
+        statusText = 'LEAVE';
+        statusColor = Colors.deepPurple;
+        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Approved Leave';
+      } else if (rec.status == 'absent') {
+        statusText = 'ABSENT';
+        statusColor = Colors.red.shade700;
+        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Marked Absent';
+      } else if (rec.isOnBreak && _isToday) {
+        statusText = 'ON BREAK';
+        statusColor = Colors.amber.shade900;
+        subLine =
+            'In: ${_fmtTime(rec.punchInTime)} • Break: ${rec.breakMinutes}m';
+      } else if (rec.isClockedIn) {
+        if (_isToday) {
+          statusText = 'ON FLOOR';
+          statusColor = const Color(0xFF15803D);
+        } else {
+          statusText = 'MISSING OUT';
+          statusColor = Colors.red.shade700;
+        }
+        subLine =
+            'In: ${_fmtTime(rec.punchInTime)}${rec.breakMinutes > 0 ? " • Brk ${rec.breakMinutes}m" : ""}${rec.lateMinutes > 0 ? " • Late ${rec.lateMinutes}m" : ""}';
       } else if (rec.isCompleted) {
-        badgeText = isWeeklyOff
-            ? 'SEASON EXTRA WORK'
-            : (rec.status == 'half_day' ? 'HALF DAY' : 'PRESENT');
-        badgeColor = isWeeklyOff
-            ? Colors.deepPurple
-            : (rec.status == 'half_day'
-                ? Colors.orange.shade800
-                : Colors.indigo);
-      } else {
-        badgeText = rec.status.toUpperCase();
-        badgeColor = Colors.blueGrey;
+        statusText = rec.status == 'half_day' ? 'HALF DAY' : 'DONE';
+        statusColor = rec.status == 'half_day'
+            ? const Color(0xFFC2410C)
+            : const Color(0xFF1E3A5F);
+        subLine =
+            '${_fmtTime(rec.punchInTime)}–${_fmtTime(rec.punchOutTime)} (${rec.workedHours}h)${rec.lateMinutes > 0 ? " • L:${rec.lateMinutes}m" : ""}${rec.earlyLeaveMinutes > 0 ? " • E:${rec.earlyLeaveMinutes}m" : ""}${rec.overtimeMinutes > 0 ? " • OT:${rec.overtimeMinutes}m" : ""}';
       }
     }
 
     return Card(
+      elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: ListTile(
+        leading: _buildMiniAvatar(emp, statusColor),
         title: Row(
           children: [
             Expanded(
               child: Text(
                 emp.fullName,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.12),
+                color: statusColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                badgeText,
+                statusText,
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: badgeColor,
+                  color: statusColor,
                 ),
               ),
             ),
           ],
         ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            rec != null && rec.punchInTime != null
-                ? 'In: ${_fmtTime(rec.punchInTime)} • Break: ${rec.breakMinutes}m • Out: ${_fmtTime(rec.punchOutTime)} • ${rec.workedHours.toStringAsFixed(1)}h${rec.lateMinutes > 0 ? " • Late ${rec.lateMinutes}m" : ""}${rec.overtimeMinutes > 0 ? " • OT ${rec.overtimeMinutes}m" : ""}'
-                : '${shift.name} (${shift.formattedWindow})',
-            style: const TextStyle(fontSize: 12),
-          ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(subLine, style: const TextStyle(fontSize: 12)),
+            if (rec != null && rec.hasPendingOvertime && _isAdminOrMgr)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: ActionChip(
+                  avatar: const Icon(Icons.more_time_rounded,
+                      size: 15, color: Color(0xFFC2410C)),
+                  label: Text(
+                    'Review +${rec.pendingOvertimeMinutes}m OT',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFC2410C),
+                    ),
+                  ),
+                  onPressed: () => _openOvertimeAdjustDialog(emp, rec),
+                ),
+              ),
+          ],
         ),
         trailing: _canEditPunches
             ? IconButton(
-                tooltip: 'Manual Punch / Break / Status Override',
-                icon: const Icon(Icons.edit_calendar_rounded, size: 20),
+                tooltip: 'Edit / Manual Attendance',
+                icon: const Icon(Icons.edit_calendar_outlined, size: 20),
                 onPressed: () =>
-                    _openManualOverrideDialog(emp, rec, shift, dateKey),
+                    _openManualAttendanceDialog(emp, shift, rec, dateKey),
               )
             : null,
       ),
     );
   }
 
-  void _openManualOverrideDialog(
+  void _openManualAttendanceDialog(
     EmployeeModel emp,
-    AttendanceModel? existing,
     ShiftModel shift,
+    AttendanceModel? existing,
     String dateKey,
   ) {
     String status = existing?.status ?? 'present';
@@ -982,8 +1382,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     TimeOfDay? outTime = existing?.punchOutTime != null
         ? TimeOfDay.fromDateTime(existing!.punchOutTime!)
         : null;
-    final breakCtrl =
-        TextEditingController(text: (existing?.breakMinutes ?? 0).toString());
+    final breakCtrl = TextEditingController(
+      text: (existing?.breakMinutes ?? 0).toString(),
+    );
     final remarksCtrl = TextEditingController(text: existing?.remarks ?? '');
 
     showDialog<void>(
@@ -992,7 +1393,12 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: Row(
             children: [
-              Expanded(child: Text('Manual Entry — ${emp.fullName}')),
+              Expanded(
+                child: Text(
+                  '${emp.fullName} (${AttendanceService.formatDateKeyWithDay(dateKey)})',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
               IconButton(
                 icon: const Icon(Icons.close_rounded),
                 onPressed: () => Navigator.of(ctx).pop(),
@@ -1006,79 +1412,77 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 DropdownButtonFormField<String>(
                   value: status,
                   decoration: const InputDecoration(
-                    labelText: 'Day Status',
+                    labelText: 'Attendance Status',
                     border: OutlineInputBorder(),
                   ),
                   items: const [
                     DropdownMenuItem(value: 'present', child: Text('Present')),
-                    DropdownMenuItem(value: 'half_day', child: Text('Half Day')),
-                    DropdownMenuItem(value: 'paid_off', child: Text('Paid Off')),
-                    DropdownMenuItem(value: 'leave', child: Text('Approved Leave')),
+                    DropdownMenuItem(
+                        value: 'half_day', child: Text('Half Day')),
+                    DropdownMenuItem(
+                        value: 'paid_off', child: Text('Weekly Paid Off')),
+                    DropdownMenuItem(
+                        value: 'leave', child: Text('Approved Paid Leave')),
                     DropdownMenuItem(value: 'absent', child: Text('Absent')),
                   ],
                   onChanged: (v) {
                     if (v != null) setDialogState(() => status = v);
                   },
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime: inTime ??
-                                const TimeOfDay(hour: 10, minute: 0),
-                          );
-                          if (picked != null) {
-                            setDialogState(() => inTime = picked);
-                          }
-                        },
-                        child: Text(
-                          inTime == null
+                if (status == 'present' || status == 'half_day') ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await _pickTime24(
+                              ctx,
+                              inTime ?? const TimeOfDay(hour: 10, minute: 0),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => inTime = picked);
+                            }
+                          },
+                          child: Text(inTime == null
                               ? 'Set In'
-                              : 'In: ${inTime!.format(ctx)}',
+                              : 'In: ${_fmt24Hour(inTime!.hour, inTime!.minute)}'),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime: outTime ??
-                                const TimeOfDay(hour: 21, minute: 0),
-                          );
-                          if (picked != null) {
-                            setDialogState(() => outTime = picked);
-                          }
-                        },
-                        child: Text(
-                          outTime == null
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await _pickTime24(
+                              ctx,
+                              outTime ?? const TimeOfDay(hour: 21, minute: 0),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => outTime = picked);
+                            }
+                          },
+                          child: Text(outTime == null
                               ? 'Set Out'
-                              : 'Out: ${outTime!.format(ctx)}',
+                              : 'Out: ${_fmt24Hour(outTime!.hour, outTime!.minute)}'),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: breakCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Break Duration (minutes)',
-                    hintText: 'e.g. 30 or 45',
-                    border: OutlineInputBorder(),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: breakCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Break Duration (minutes)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: remarksCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Remarks (e.g. Phone dead / Forgot punch)',
+                    labelText: 'Remarks (e.g. Forgot phone / Approved leave)',
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -1092,27 +1496,20 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             ),
             FilledButton(
               onPressed: () async {
-                DateTime? inDt;
-                DateTime? outDt;
+                final parts = dateKey.split('-');
+                final y = int.parse(parts[0]);
+                final m = int.parse(parts[1]);
+                final d = int.parse(parts[2]);
+
+                DateTime? pIn;
+                DateTime? pOut;
                 if ((status == 'present' || status == 'half_day') &&
                     inTime != null) {
-                  inDt = DateTime(
-                    _selectedDate.year,
-                    _selectedDate.month,
-                    _selectedDate.day,
-                    inTime!.hour,
-                    inTime!.minute,
-                  );
+                  pIn = DateTime(y, m, d, inTime!.hour, inTime!.minute);
                 }
                 if ((status == 'present' || status == 'half_day') &&
                     outTime != null) {
-                  outDt = DateTime(
-                    _selectedDate.year,
-                    _selectedDate.month,
-                    _selectedDate.day,
-                    outTime!.hour,
-                    outTime!.minute,
-                  );
+                  pOut = DateTime(y, m, d, outTime!.hour, outTime!.minute);
                 }
 
                 await _attService.saveManualAttendance(
@@ -1121,14 +1518,14 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   shift: shift,
                   dateKey: dateKey,
                   status: status,
-                  punchIn: inDt,
-                  punchOut: outDt,
+                  punchIn: pIn,
+                  punchOut: pOut,
                   breakMinutes: int.tryParse(breakCtrl.text) ?? 0,
                   remarks: remarksCtrl.text,
                 );
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
-                _toast('Saved attendance for ${emp.fullName}');
+                _toast('Updated attendance for ${emp.fullName}');
               },
               child: const Text('Save Entry'),
             ),
