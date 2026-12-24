@@ -13,7 +13,7 @@ import 'screens/today_floor_screen.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.0';
+const String kAppVersion = 'v0.5.1';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -268,13 +268,22 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.1 — Shop Timing Controls, Staff Lifecycle & Go-Live Reset',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Combined late-open & early/late-close overrides with AM sanity check'),
+              Text('• Future date shop timing scheduling & join-date weekly off clipping'),
+              Text('• Relieved/left date, 2–3 month long leave & test user deletion'),
+              Text('• Explicit Cancel buttons on pop-ups & Go-Live Test Data Reset'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.0 — Hourly/Monthly Payroll, Breaks & PDF Payslips',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
               Text('• Monthly Fixed & Hourly Payroll (Option A next-month switch)'),
               Text('• Break timer & manual break duration entry'),
-              Text('• Early shop closure / late opening full-shift credit'),
               Text('• Sunday/season extra-work pay & Month-End Lock'),
               Text('• Live "Earned Till Now" employee card & A4 PDF payslips'),
               SizedBox(height: 12),
