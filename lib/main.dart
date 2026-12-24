@@ -6,13 +6,14 @@ import 'firebase_options.dart';
 import 'models/employee_model.dart';
 import 'models/store_model.dart';
 import 'screens/auth_screen.dart';
+import 'screens/payroll_screen.dart';
 import 'screens/staff_screen.dart';
 import 'screens/store_settings_screen.dart';
 import 'screens/today_floor_screen.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.4.0';
+const String kAppVersion = 'v0.5.0';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -267,6 +268,17 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.0 — Hourly/Monthly Payroll, Breaks & PDF Payslips',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Monthly Fixed & Hourly Payroll (Option A next-month switch)'),
+              Text('• Break timer & manual break duration entry'),
+              Text('• Early shop closure / late opening full-shift credit'),
+              Text('• Sunday/season extra-work pay & Month-End Lock'),
+              Text('• Live "Earned Till Now" employee card & A4 PDF payslips'),
+              SizedBox(height: 12),
+              Text(
                 'v0.4.0 — GPS Geofenced Punch-In/Out & Live Floor',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
@@ -274,16 +286,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               Text('• Geofenced Punch-In & Punch-Out with late/OT calculation'),
               Text('• Today\'s Live Floor board with date switcher & filters'),
               Text('• Admin/Manager manual punch & status override'),
-              Text('• Staff photos, DOB, joining date & auto OT rate sync'),
-              SizedBox(height: 12),
-              Text(
-                'v0.3.0 — Staff Directory, Device Binding & Store Settings',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Add/Edit staff, roles, shifts, and salary increments'),
-              Text('• Approve or unbind staff mobile devices'),
-              Text('• One-tap Store GPS capture & geofence radius setup'),
             ],
           ),
         ),
@@ -310,6 +312,8 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
 
         final pages = <Widget>[
           TodayFloorScreen(currentUser: widget.employee, store: store),
+          if (isAdminOrMgr)
+            PayrollScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
             StaffScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
@@ -360,6 +364,11 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       icon: Icon(Icons.today_outlined),
                       selectedIcon: Icon(Icons.today_rounded),
                       label: 'Today',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.account_balance_wallet_outlined),
+                      selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+                      label: 'Payroll',
                     ),
                     NavigationDestination(
                       icon: Icon(Icons.people_outline_rounded),
