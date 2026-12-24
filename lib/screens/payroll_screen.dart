@@ -92,7 +92,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
               return true;
             }).toList();
 
-            return StreamBuilder>(
+            return StreamBuilder<LockedSlipMap>(
               stream: _payrollService.streamLockedMonthSnapshots(
                 widget.store.storeId,
                 monthKey,
@@ -110,7 +110,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   builder: (context, attSnap) {
                     final monthAtt = attSnap.data ?? const <AttendanceModel>[];
 
-                    return StreamBuilder>(
+                    return StreamBuilder<DayOverrideMap>(
                       stream: _payrollService.streamMonthlyDayOverrides(
                         widget.store.storeId,
                         monthKey,
@@ -128,21 +128,21 @@ class _PayrollScreenState extends State<PayrollScreen> {
                             final monthTx =
                                 txSnap.data ?? const <StaffTransactionModel>[];
 
-                            final summaries = visibleStaff.map((emp) {
-                              if (isMonthLocked &&
-                                  lockedSnapshots.containsKey(emp.uid)) {
-                                return lockedSnapshots[emp.uid]!;
-                              }
-                              return _payrollService.calculateEmployeePayroll(
-                                store: widget.store,
-                                emp: emp,
-                                shift: _resolveShift(emp, shifts),
-                                monthKey: monthKey,
-                                allAttendance: monthAtt,
-                                allTransactions: monthTx,
-                                dayOverrides: dayOverrides,
-                              );
-                            }).toList();
+                            final summaries = <MonthlyPayslipSummary>[
+                              for (final emp in visibleStaff)
+                                (isMonthLocked &&
+                                        lockedSnapshots.containsKey(emp.uid))
+                                    ? lockedSnapshots[emp.uid]!
+                                    : _payrollService.calculateEmployeePayroll(
+                                        store: widget.store,
+                                        emp: emp,
+                                        shift: _resolveShift(emp, shifts),
+                                        monthKey: monthKey,
+                                        allAttendance: monthAtt,
+                                        allTransactions: monthTx,
+                                        dayOverrides: dayOverrides,
+                                      ),
+                            ];
 
                             final filteredSummaries = summaries.where((s) {
                               if (_searchQuery.isEmpty) return true;
