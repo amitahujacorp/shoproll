@@ -167,10 +167,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                       !isMonthLocked &&
                                       visibleStaff.isNotEmpty
                                   ? FloatingActionButton.extended(
-                                      onPressed: () =>
-                                          _openAddTransactionSheet(visibleStaff),
+                                      onPressed: () => _openAddTransactionSheet(
+                                        visibleStaff,
+                                        summaries,
+                                      ),
                                       icon: const Icon(Icons.add_card_rounded),
-                                      label: const Text('Advance / Bonus'),
+                                      label: const Text('Advance / Adjust'),
                                     )
                                   : null,
                               body: ListView(
@@ -532,7 +534,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   ),
                 if (slip.bonusTotal > 0)
                   Text(
-                    '+Bonus: ₹${slip.bonusTotal.toStringAsFixed(0)}',
+                    '+Bonus/Adj: ₹${slip.bonusTotal.toStringAsFixed(0)}',
                     style: const TextStyle(
                         fontSize: 12, color: Color(0xFF15803D)),
                   ),
@@ -549,7 +551,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   ),
                 if (slip.deductionTotal > 0)
                   Text(
-                    '-Ded: ₹${slip.deductionTotal.toStringAsFixed(0)}',
+                    '-Ded/Adj: ₹${slip.deductionTotal.toStringAsFixed(0)}',
                     style: TextStyle(fontSize: 12, color: Colors.red.shade700),
                   ),
               ],
@@ -589,7 +591,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Month Advances, Bonuses & Deductions',
+              'Month Advances, Bonuses & Adjustments',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
             const Divider(height: 16),
@@ -598,20 +600,22 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 title: Text(
-                  '${tx.employeeName} • ${tx.type.toUpperCase()}',
+                  '${tx.employeeName} •${tx.type.toUpperCase()}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  '${tx.date}${tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
+                  '${AttendanceService.formatDateKeyWithDay(tx.date)}${tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '₹${tx.amount.toStringAsFixed(0)}',
+                      tx.type == 'adjustment' && tx.amount >= 0
+                          ? '+₹${tx.amount.toStringAsFixed(0)}' : '₹${tx.amount.toStringAsFixed(0)}',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: tx.type == 'bonus'
+                        color: (tx.type == 'bonus' ||
+                                (tx.type == 'adjustment' && tx.amount >= 0))
                             ? const Color(0xFF15803D)
                             : const Color(0xFFC2410C),
                       ),
@@ -635,176 +639,288 @@ class _PayrollScreenState extends State<PayrollScreen> {
     );
   }
 
-  void _openAddTransactionSheet(List<EmployeeModel> staff) {
+  void _openAddTransactionSheet(
+    List<EmployeeModel> staff,
+    List<MonthlyPayslipSummary> summaries,
+  ) {
     String selectedUid = staff.first.uid;
     String type = 'advance';
+    bool adjustmentIsCredit = true; // true = +credit/waiver, false = -debit
     final amountCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
     DateTime txDate = DateTime.now();
     bool saving = false;
+
+    MonthlyPayslipSummary? currentSlipFor(String uid) {
+      for (final s in summaries) {
+        if (s.uid == uid) return s;
+      }
+      return null;
+    }
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Log Staff Advance / Bonus / Deduction',
-                        style: TextStyle(
-                            fontSize: 17, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: selectedUid,
-                  decoration: const InputDecoration(
-                    labelText: 'Select Staff Member',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: staff
-                      .map((e) => DropdownMenuItem(
-                            value: e.uid,
-                            child: Text(e.fullName),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedUid = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: type,
-                  decoration: const InputDecoration(
-                    labelText: 'Transaction Type',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'advance',
-                      child: Text('Cash Advance (Deducted from Salary)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'bonus',
-                      child: Text('Bonus / Incentive (Added to Salary)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'deduction',
-                      child: Text('Other Deduction (Deducted from Salary)'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => type = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Amount (₹) *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: txDate,
-                      firstDate: DateTime(2025),
-                      lastDate: DateTime.now().add(const Duration(days: 7)),
-                    );
-                    if (picked != null) {
-                      setModalState(() => txDate = picked);
-                    }
-                  },
-                  icon: const Icon(Icons.calendar_today_rounded, size: 17),
-                  label: Text(
-                      'Date: ${AttendanceService.formatDateKey(txDate)}'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: remarksCtrl,
-                  decoration: const InputDecoration(
-                    labelText:
-                        'Remarks (e.g. Festival advance / Sales target bonus)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                final amt =
-                                    double.tryParse(amountCtrl.text) ?? 0.0;
-                                if (amt <= 0) {
-                                  _toast('Enter a valid amount greater than 0.',
-                                      isError: true);
-                                  return;
-                                }
-                                setModalState(() => saving = true);
-                                final emp = staff.firstWhere(
-                                  (e) => e.uid == selectedUid,
-                                  orElse: () => staff.first,
-                                );
-                                await _payrollService.addTransaction(
-                                  store: widget.store,
-                                  employee: emp,
-                                  type: type,
-                                  amount: amt,
-                                  dateKey:
-                                      AttendanceService.formatDateKey(txDate),
-                                  remarks: remarksCtrl.text,
-                                  loggedBy: widget.currentUser.fullName,
-                                );
-                                if (!ctx.mounted) return;
-                                Navigator.of(ctx).pop();
-                                _toast(
-                                    'Saved ₹${amt.toStringAsFixed(0)} $type for ${emp.fullName}');
-                              },
-                        icon: const Icon(Icons.check_rounded),
-                        label: Text(saving ? 'Saving...' : 'Save Entry'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        builder: (ctx, setModalState) {
+          final activeSlip = currentSlipFor(selectedUid);
+          final currentNet = activeSlip?.netPayable ?? 0.0;
+          final rem10 = currentNet % 10;
+          final roundUp10 = rem10 > 0 ? (10 - rem10) : 0.0;
+          final rem50 = currentNet % 50;
+          final roundUp50 = rem50 > 0 ? (50 - rem50) : 0.0;
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
             ),
-          ),
-        ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Advance, Bonus or Final Adjustment',
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: selectedUid,
+                    decoration: const InputDecoration(
+                      labelText: 'Select Staff Member',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: staff
+                        .map((e) => DropdownMenuItem(
+                              value: e.uid,
+                              child: Text(e.fullName),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => selectedUid = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: type,
+                    decoration: const InputDecoration(
+                      labelText: 'Entry Type',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'advance',
+                        child: Text('Cash Advance (Deducted from Salary)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'bonus',
+                        child: Text('Bonus / Incentive (Added to Salary)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'adjustment',
+                        child: Text(
+                            'Final Adjustment (Round-Off / Penalty Waiver)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'deduction',
+                        child: Text('Other Deduction (Deducted from Salary)'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => type = v);
+                    },
+                  ),
+                  if (type == 'adjustment') ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE6F4F1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Current Net Payable: ₹${currentNet.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Color(0xFF0B5E58),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (roundUp10 > 0)
+                                ActionChip(
+                                  label: Text(
+                                      'Round to ₹${(currentNet + roundUp10).toStringAsFixed(0)} (+₹${roundUp10.toStringAsFixed(0)})'),
+                                  onPressed: () {
+                                    setModalState(() {
+                                      adjustmentIsCredit = true;
+                                      amountCtrl.text =
+                                          roundUp10.toStringAsFixed(0);
+                                      remarksCtrl.text = 'Payroll Round-Off';
+                                    });
+                                  },
+                                ),
+                              if (roundUp50 > 0 && roundUp50 != roundUp10)
+                                ActionChip(
+                                  label: Text(
+                                      'Round to ₹${(currentNet + roundUp50).toStringAsFixed(0)} (+₹${roundUp50.toStringAsFixed(0)})'),
+                                  onPressed: () {
+                                    setModalState(() {
+                                      adjustmentIsCredit = true;
+                                      amountCtrl.text =
+                                          roundUp50.toStringAsFixed(0);
+                                      remarksCtrl.text = 'Payroll Round-Off';
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: true,
+                          label: Text('+ Add / Waive Penalty'),
+                        ),
+                        ButtonSegment<bool>(
+                          value: false,
+                          label: Text('- Deduct Adjustment'),
+                        ),
+                      ],
+                      selected: {adjustmentIsCredit},
+                      onSelectionChanged: (s) {
+                        setModalState(() => adjustmentIsCredit = s.first);
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Amount (₹) *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: txDate,
+                        firstDate: DateTime(2025),
+                        lastDate: DateTime.now().add(const Duration(days: 7)),
+                      );
+                      if (picked != null) {
+                        setModalState(() => txDate = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_today_rounded, size: 17),
+                    label: Text(
+                        'Date: ${AttendanceService.formatDateWithDay(txDate)}'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: remarksCtrl,
+                    decoration: InputDecoration(
+                      labelText: type == 'adjustment'
+                          ? 'Remark (Required for Adjustment) *'
+                          : 'Remarks (Optional)',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  final rawAmt =
+                                      double.tryParse(amountCtrl.text) ?? 0.0;
+                                  if (rawAmt <= 0) {
+                                    _toast(
+                                        'Enter a valid amount greater than 0.',
+                                        isError: true);
+                                    return;
+                                  }
+                                  if (type == 'adjustment' &&
+                                      remarksCtrl.text.trim().isEmpty) {
+                                    _toast(
+                                        'Please enter a remark for the adjustment.',
+                                        isError: true);
+                                    return;
+                                  }
+                                  setModalState(() => saving = true);
+                                  final emp = staff.firstWhere(
+                                    (e) => e.uid == selectedUid,
+                                    orElse: () => staff.first,
+                                  );
+                                  final finalAmount = (type == 'adjustment' &&
+                                          !adjustmentIsCredit)
+                                      ? -rawAmt
+                                      : rawAmt;
+
+                                  await _payrollService.addTransaction(
+                                    store: widget.store,
+                                    employee: emp,
+                                    type: type,
+                                    amount: finalAmount,
+                                    dateKey:
+                                        AttendanceService.formatDateKey(txDate),
+                                    remarks: remarksCtrl.text,
+                                    loggedBy: widget.currentUser.fullName,
+                                  );
+                                  if (!ctx.mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  _toast(
+                                      'Saved ₹${rawAmt.toStringAsFixed(0)} $type for${emp.fullName}');
+                                },
+                          icon: const Icon(Icons.check_rounded),
+                          label: Text(saving ? 'Saving...' : 'Save Entry'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
