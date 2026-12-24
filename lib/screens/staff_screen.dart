@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
+import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/store_service.dart';
 
@@ -47,10 +48,7 @@ class _StaffScreenState extends State<StaffScreen> {
   }
 
   String _formatDate(DateTime dt) {
-    final y = dt.year.toString().padLeft(4, '0');
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
+    return AttendanceService.formatDateKey(dt);
   }
 
   double _computeAutoOtRate({
@@ -473,9 +471,9 @@ class _StaffScreenState extends State<StaffScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '@${emp.username} • ${emp.mobileNumber.isEmpty ? "No phone #" : emp.mobileNumber}',
+                        'Username: @${emp.username} • ${emp.mobileNumber.isEmpty ? "No phone #" : emp.mobileNumber}',
                         style: const TextStyle(
-                            fontSize: 12, color: Colors.black54),
+                            fontSize: 12, color: Colors.black87),
                       ),
                     ],
                   ),
@@ -576,14 +574,16 @@ class _StaffScreenState extends State<StaffScreen> {
                   shift != null ? shift.name : 'Regular Shift',
                 ),
                 if (emp.joinDate.isNotEmpty)
-                  _infoPill(Icons.event_available_rounded,
-                      'Joined: ${emp.joinDate}'),
+                  _infoPill(
+                    Icons.event_available_rounded,
+                    'Joined: ${AttendanceService.formatDateKeyWithDay(emp.joinDate)}',
+                  ),
                 if (emp.status == 'separated' &&
                     emp.lastWorkingDate != null &&
                     emp.lastWorkingDate!.isNotEmpty)
                   _infoPill(
                     Icons.exit_to_app_rounded,
-                    'Relieved: ${emp.lastWorkingDate}',
+                    'Relieved: ${AttendanceService.formatDateKeyWithDay(emp.lastWorkingDate!)}',
                     color: Colors.red.shade700,
                   ),
                 if (emp.status == 'long_leave' &&
@@ -939,7 +939,8 @@ class _StaffScreenState extends State<StaffScreen> {
                           },
                           icon: const Icon(Icons.event_available_rounded,
                               size: 17),
-                          label: Text('Joined: ${_formatDate(joinDateObj)}'),
+                          label: Text(
+                              'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1301,6 +1302,30 @@ class _StaffScreenState extends State<StaffScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE6F4F1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.alternate_email_rounded,
+                          size: 16, color: Color(0xFF0B5E58)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Login Username: ${emp.username}  (Store: ${emp.storeCode})',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0B5E58),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: nameCtrl,
@@ -1337,7 +1362,8 @@ class _StaffScreenState extends State<StaffScreen> {
                         },
                         icon:
                             const Icon(Icons.event_available_rounded, size: 17),
-                        label: Text('Joined: ${_formatDate(joinDateObj)}'),
+                        label: Text(
+                            'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1429,7 +1455,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     icon: const Icon(Icons.exit_to_app_rounded,
                         size: 17, color: Colors.red),
                     label: Text(
-                        'Last Working / Relieving Date: ${_formatDate(lastWorkDateObj)}'),
+                        'Last Working / Relieving Date: ${AttendanceService.formatDateWithDay(lastWorkDateObj)}'),
                   ),
                 ],
                 if (status == 'long_leave') ...[
