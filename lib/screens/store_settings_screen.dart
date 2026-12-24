@@ -411,6 +411,10 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           ),
           const SizedBox(height: 12),
           _buildShiftsSection(),
+          if (widget.isAdmin) ...[
+            const SizedBox(height: 12),
+            _buildGoLiveResetSection(),
+          ],
         ],
       ),
     );
@@ -454,6 +458,97 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildGoLiveResetSection() {
+    return _sectionCard(
+      title: 'Go-Live & Test Data Reset',
+      icon: Icons.restart_alt_rounded,
+      children: [
+        const Text(
+          'Finished testing? Reset all attendance punches, advances, bonuses, shop overrides, and test accounts back to a clean Day-1 state while keeping Wear Well\'s store settings, shifts, and real staff.',
+          style: TextStyle(fontSize: 12, color: Colors.black87),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red.shade700,
+            side: BorderSide(color: Colors.red.shade300),
+          ),
+          onPressed: _openResetConfirmDialog,
+          icon: const Icon(Icons.cleaning_services_rounded, size: 18),
+          label: const Text('Reset Test Data for Fresh Launch'),
+        ),
+      ],
+    );
+  }
+
+  void _openResetConfirmDialog() {
+    final confirmCtrl = TextEditingController();
+    bool deleteTestUsers = true;
+    bool resetting = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Reset Store Data for Fresh Launch?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This permanently clears all attendance punches, advances/bonuses, shop timing overrides, and locked payroll snapshots.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: deleteTestUsers,
+                title: const Text(
+                  'Also delete all TEST staff accounts',
+                  style: TextStyle(fontSize: 13),
+                ),
+                onChanged: (v) =>
+                    setDialogState(() => deleteTestUsers = v ?? true),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: confirmCtrl,
+                onChanged: (_) => setDialogState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Type RESET to confirm',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Colors.red.shade700),
+              onPressed: (confirmCtrl.text.trim() != 'RESET' || resetting)
+                  ? null
+                  : () async {
+                      setDialogState(() => resetting = true);
+                      await _storeService.resetStoreDataForGoLive(
+                        storeId: widget.store.storeId,
+                        deleteTestUsers: deleteTestUsers,
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      _toast('All test data cleared! Store is ready for Day 1.');
+                    },
+              child: Text(resetting ? 'Resetting...' : 'Wipe & Start Fresh'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
