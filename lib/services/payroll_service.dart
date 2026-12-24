@@ -9,6 +9,9 @@ import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import 'attendance_service.dart';
 
+typedef DayOverrideMap = Map<String, ShopDayOverrideModel>;
+typedef LockedSlipMap = Map<String, MonthlyPayslipSummary>;
+
 class PayrollService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
@@ -59,7 +62,7 @@ class PayrollService {
     });
   }
 
-  Stream> streamMonthlyDayOverrides(
+  Stream<DayOverrideMap> streamMonthlyDayOverrides(
     String storeId,
     String monthKey,
   ) {
@@ -70,13 +73,15 @@ class PayrollService {
         .where('monthKey', isEqualTo: monthKey)
         .snapshots()
         .map((snap) {
-      return <String, ShopDayOverrideModel>{
-        for (final d in snap.docs) d.id: ShopDayOverrideModel.fromMap(d.id, d.data()),
-      };
+      final map = <String, ShopDayOverrideModel>{};
+      for (final d in snap.docs) {
+        map[d.id] = ShopDayOverrideModel.fromMap(d.id, d.data());
+      }
+      return map;
     });
   }
 
-  Stream> streamLockedMonthSnapshots(
+  Stream<LockedSlipMap> streamLockedMonthSnapshots(
     String storeId,
     String monthKey,
   ) {
@@ -277,7 +282,7 @@ class PayrollService {
     required String monthKey,
     required List<AttendanceModel> allAttendance,
     required List<StaffTransactionModel> allTransactions,
-    required Map<String, ShopDayOverrideModel> dayOverrides,
+    required DayOverrideMap dayOverrides,
     bool includeLiveTodayShift = false,
   }) {
     final effectiveMode = store.effectivePayrollTypeForMonth(monthKey);
@@ -324,7 +329,6 @@ class PayrollService {
 
       double dayNetHours = a.workedHours;
 
-      // Handle open punch (punched in, not punched out yet)
       if (a.isClockedIn && a.punchInTime != null) {
         if (a.date == todayStr) {
           if (includeLiveTodayShift) {
@@ -341,7 +345,6 @@ class PayrollService {
             dayNetHours = liveMins / 60.0;
           }
         } else {
-          // Past day missing punch-out: auto-cap at shift end & flag for Admin review
           missingPunchOutCount++;
           final endH = shift?.endHour ?? 21;
           final endM = shift?.endMinute ?? 0;
@@ -367,8 +370,6 @@ class PayrollService {
       if (isScheduledWeeklyOff &&
           (a.status == 'present' || a.status == 'half_day') &&
           dayNetHours > 0) {
-        // Worked on their weekly off (e.g., Sunday during wedding/festival season):
-        // They keep their weekly off credit + earn extra hours for working!
         weeklyOffExtraHours += dayNetHours;
       } else {
         switch (a.status) {
@@ -393,7 +394,6 @@ class PayrollService {
       }
     }
 
-    // Count scheduled weekly offs & shop holidays across active employment window
     final parts = monthKey.split('-');
     final year = int.tryParse(parts[0]) ?? now.year;
     final month = int.tryParse(parts[1]) ?? now.month;
@@ -429,7 +429,6 @@ class PayrollService {
           dt.weekday == emp.weeklyPaidOffDay;
 
       if (isWeeklyOff) {
-        // Count weekly off unless explicitly marked 'absent' or 'paid_off'
         final existing = empAtt.where((a) => a.date == dateStr).toList();
         if (existing.isEmpty ||
             (existing.first.status != 'absent' &&
@@ -453,8 +452,6 @@ class PayrollService {
     double latePenalty = 0.0;
 
     if (effectiveMode == 'hourly') {
-      // Hourly Mode: paid for net worked hours + early-closure/late-open credits
-      // + weekly off / leave shift credits (consistent with simple attendance mode)
       final creditedNonWorkHours =
           (totalPaidOffs + approvedLeaves) * standardShiftHours;
       final totalHourlyBaseHours =
@@ -462,7 +459,6 @@ class PayrollService {
       earnedBasePay =
           double.parse((totalHourlyBaseHours * hourlyBaseRate).toStringAsFixed(0));
     } else {
-      // Monthly Fixed Mode
       earnedBasePay =
           double.parse((payableDays * perDayRate).toStringAsFixed(0));
       chargeableLateMins =
@@ -523,8 +519,8 @@ class PayrollService {
       approvedLeaveDays: approvedLeaves,
       absentDays: absentDays,
       payableDays: payableDays,
-      totalNetWorkedHours:
-          double.parse((regularWorkedHours + weeklyOffExtraHours).toStringAsFixed(1)),
+      totalNetWorkedHours: double.parse(
+          (regularWorkedHours + weeklyOffExtraHours).toStringAsFixed(1)),
       shopOverrideCreditedHours:
           double.parse(shopOverrideCreditHours.toStringAsFixed(1)),
       weeklyOffExtraHours:
