@@ -65,7 +65,10 @@ class AttendanceService {
         .collection('day_overrides')
         .doc(overrideModel.date);
 
-    if (overrideModel.type == 'normal') {
+    if (overrideModel.type == 'normal' ||
+        (overrideModel.type == 'custom_hours' &&
+            !overrideModel.hasLateOpen &&
+            !overrideModel.hasCustomClose)) {
       await ref.delete();
     } else {
       await ref.set(overrideModel.toMap());
@@ -97,7 +100,7 @@ class AttendanceService {
     int startM = shift.startMinute;
 
     if (dayOverride != null &&
-        dayOverride.type == 'late_open' &&
+        dayOverride.hasLateOpen &&
         dayOverride.actualOpenHour != null) {
       startH = dayOverride.actualOpenHour!;
       startM = dayOverride.actualOpenMinute ?? 0;
@@ -119,13 +122,40 @@ class AttendanceService {
     DateTime punchOut,
     ShiftModel shift,
     int otBufferMinutes,
+    ShopDayOverrideModel? dayOverride,
   ) {
+    int endH = shift.endHour;
+    int endM = shift.endMinute;
+    if (dayOverride != null &&
+        dayOverride.hasCustomClose &&
+        dayOverride.actualCloseHour != null) {
+      final scheduledEnd = DateTime(
+        punchOut.year,
+        punchOut.month,
+        punchOut.day,
+        shift.endHour,
+        shift.endMinute,
+      );
+      final customClose = DateTime(
+        punchOut.year,
+        punchOut.month,
+        punchOut.day,
+        dayOverride.actualCloseHour!,
+        dayOverride.actualCloseMinute ?? 0,
+      );
+      // If shop closed later than normal (e.g. festival night), OT starts after actual close
+      if (customClose.isAfter(scheduledEnd)) {
+        endH = dayOverride.actualCloseHour!;
+        endM = dayOverride.actualCloseMinute ?? 0;
+      }
+    }
+
     final shiftEnd = DateTime(
       punchOut.year,
       punchOut.month,
       punchOut.day,
-      shift.endHour,
-      shift.endMinute,
+      endH,
+      endM,
     );
     final extra = punchOut.difference(shiftEnd).inMinutes;
     if (extra <= otBufferMinutes) return 0;
@@ -138,9 +168,7 @@ class AttendanceService {
     ShopDayOverrideModel? dayOverride,
   ) {
     if (dayOverride != null &&
-        (dayOverride.type == 'early_close' ||
-            dayOverride.type == 'late_open' ||
-            dayOverride.type == 'holiday')) {
+        (dayOverride.type == 'custom_hours' || dayOverride.type == 'holiday')) {
       return 'present';
     }
     if (workedHours >= shift.minFullDayHours) return 'present';
@@ -209,7 +237,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
 
@@ -329,7 +357,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
       lat = pos.latitude;
@@ -358,8 +386,8 @@ class AttendanceService {
     final rawSpanMins = now.difference(existingRecord.punchInTime!).inMinutes;
     final netWorkedMins = (rawSpanMins - totalBreak).clamp(0, 1440);
     final workedHrs = double.parse((netWorkedMins / 60.0).toStringAsFixed(2));
-    final otMins =
-        _computeOvertimeMinutes(now, shift, store.otBufferMinutes);
+    final otMins = _computeOvertimeMinutes(
+        now, shift, store.otBufferMinutes, dayOverride);
     final finalStatus = _computeDayStatus(workedHrs, shift, dayOverride);
 
     final updated = AttendanceModel(
@@ -435,7 +463,8 @@ class AttendanceService {
       final spanMins = punchOut.difference(punchIn).inMinutes;
       final netMins = (spanMins - breakMinutes).clamp(0, 1440);
       workedHrs = double.parse((netMins / 60.0).toStringAsFixed(2));
-      otMins = _computeOvertimeMinutes(punchOut, shift, store.otBufferMinutes);
+      otMins = _computeOvertimeMinutes(
+          punchOut, shift, store.otBufferMinutes, dayOverride);
     }
 
     final record = AttendanceModel(
