@@ -72,6 +72,33 @@ class AuthService {
     await _auth.signInAnonymously();
   }
 
+  Future<QueryDocumentSnapshot>?> _findUserCaseInsensitive(
+    String cleanCode,
+    String cleanUser,
+  ) async {
+    final exactSnap = await _db
+        .collection('users')
+        .where('storeCode', isEqualTo: cleanCode)
+        .where('username', isEqualTo: cleanUser)
+        .limit(1)
+        .get();
+    if (exactSnap.docs.isNotEmpty) return exactSnap.docs.first;
+
+    // Fallback for any legacy mixed-case usernames stored in Firestore
+    final storeUsersSnap = await _db
+        .collection('users')
+        .where('storeCode', isEqualTo: cleanCode)
+        .get();
+    for (final doc in storeUsersSnap.docs) {
+      final storedUser =
+          (doc.data()['username'] ?? '').toString().trim().toLowerCase();
+      if (storedUser == cleanUser) {
+        return doc;
+      }
+    }
+    return null;
+  }
+
   Future<AuthResult> registerStoreWithAdmin({
     required String setupKey,
     required String storeName,
@@ -214,14 +241,9 @@ class AuthService {
         );
       }
 
-      final userQuery = await _db
-          .collection('users')
-          .where('storeCode', isEqualTo: cleanCode)
-          .where('username', isEqualTo: cleanUser)
-          .limit(1)
-          .get();
+      final doc = await _findUserCaseInsensitive(cleanCode, cleanUser);
 
-      if (userQuery.docs.isEmpty) {
+      if (doc == null) {
         return AuthResult(
           success: false,
           message:
@@ -229,7 +251,6 @@ class AuthService {
         );
       }
 
-      final doc = userQuery.docs.first;
       final emp = EmployeeModel.fromMap(doc.id, doc.data());
       final savedSecret = (emp.customAuthSecret ?? '').trim();
 
@@ -329,14 +350,9 @@ class AuthService {
         );
       }
 
-      final userQuery = await _db
-          .collection('users')
-          .where('storeCode', isEqualTo: cleanCode)
-          .where('username', isEqualTo: cleanUser)
-          .limit(1)
-          .get();
+      final doc = await _findUserCaseInsensitive(cleanCode, cleanUser);
 
-      if (userQuery.docs.isEmpty) {
+      if (doc == null) {
         return AuthResult(
           success: false,
           message:
@@ -344,7 +360,6 @@ class AuthService {
         );
       }
 
-      final doc = userQuery.docs.first;
       final emp = EmployeeModel.fromMap(doc.id, doc.data());
       if (emp.role != 'admin') {
         return const AuthResult(
@@ -411,15 +426,17 @@ class AuthService {
         return 'PIN must be 4 to 6 digits.';
       }
 
-      final dupCheck = await _db
+      final storeUsers = await _db
           .collection('users')
           .where('storeId', isEqualTo: newEmployee.storeId)
-          .where('username', isEqualTo: cleanUser)
-          .limit(1)
           .get();
 
-      if (dupCheck.docs.isNotEmpty) {
-        return 'Username "@$cleanUser" already exists in this store.';
+      for (final d in storeUsers.docs) {
+        final existingUser =
+            (d.data()['username'] ?? '').toString().trim().toLowerCase();
+        if (existingUser == cleanUser) {
+          return 'Username "@$cleanUser" already exists in this store.';
+        }
       }
 
       final docRef = _db.collection('users').doc();
@@ -438,6 +455,7 @@ class AuthService {
         joinDate: newEmployee.joinDate,
         weeklyPaidOffDay: newEmployee.weeklyPaidOffDay,
         monthlyBaseSalary: newEmployee.monthlyBaseSalary,
+        payrollTypeOverride: newEmployee.payrollTypeOverride,
         payrollDivisorOverride: newEmployee.payrollDivisorOverride,
         otHourlyRate: newEmployee.otHourlyRate,
         otRateMode: newEmployee.otRateMode,
