@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/employee_model.dart';
 import '../models/shift_model.dart';
@@ -152,6 +153,71 @@ class StoreService {
         }
       }
     }
+  }
+
+  dynamic _sanitizeForJson(dynamic value) {
+    if (value is Timestamp) {
+      return value.toDate().toIso8601String();
+    }
+    if (value is Map) {
+      final out = <String, dynamic>{};
+      value.forEach((k, v) {
+        out[k.toString()] = _sanitizeForJson(v);
+      });
+      return out;
+    }
+    if (value is List) {
+      return value.map(_sanitizeForJson).toList();
+    }
+    return value;
+  }
+
+  Future<String> exportFullStoreBackupJson(String storeId) async {
+    final storeRef = _db.collection('stores').doc(storeId);
+    final storeSnap = await storeRef.get();
+    final usersSnap = await _db
+        .collection('users')
+        .where('storeId', isEqualTo: storeId)
+        .get();
+
+    final shiftsSnap = await storeRef.collection('shifts').get();
+    final attSnap = await storeRef.collection('attendance').get();
+    final txSnap = await storeRef.collection('transactions').get();
+    final ovSnap = await storeRef.collection('day_overrides').get();
+    final paySnap = await storeRef.collection('payroll_snapshots').get();
+
+    final backup = <String, dynamic>{
+      'exportedAt': DateTime.now().toIso8601String(),
+      'app': 'ShopRoll',
+      'storeId': storeId,
+      'store': _sanitizeForJson(storeSnap.data() ?? {}),
+      'users': [
+        for (final d in usersSnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+      'shifts': [
+        for (final d in shiftsSnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+      'attendance': [
+        for (final d in attSnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+      'transactions': [
+        for (final d in txSnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+      'day_overrides': [
+        for (final d in ovSnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+      'payroll_snapshots': [
+        for (final d in paySnap.docs)
+          {'id': d.id, ...(_sanitizeForJson(d.data()) as Map<String, dynamic>)},
+      ],
+    };
+
+    return const JsonEncoder.withIndent('  ').convert(backup);
   }
 
   Future<void> addSalaryRevision({
