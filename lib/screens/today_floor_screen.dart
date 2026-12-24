@@ -171,7 +171,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             monthKey,
           ),
           builder: (context, monthTxSnap) {
-            return StreamBuilder>(
+           return StreamBuilder<DayOverrideMap>(
               stream: _payrollService.streamMonthlyDayOverrides(
                 widget.store.storeId,
                 monthKey,
