@@ -329,7 +329,7 @@ class _StaffScreenState extends State<StaffScreen> {
                 const SizedBox(width: 6),
                 _chip('Admin & Managers', 'managers'),
                 const SizedBox(width: 6),
-                _chip('Leave / Relieved', 'inactive'),
+                _chip('On Hold / Relieved', 'inactive'),
               ],
             ),
           ),
@@ -428,7 +428,13 @@ class _StaffScreenState extends State<StaffScreen> {
 
     String statusLabel = emp.status.toUpperCase();
     if (emp.status == 'separated') statusLabel = 'RELIEVED';
-    if (emp.status == 'long_leave') statusLabel = 'LONG LEAVE';
+    if (emp.status == 'long_leave' || emp.status == 'on_hold') {
+      statusLabel = 'ON HOLD';
+    }
+
+    final payModeLabel = emp.payrollTypeOverride == 'hourly'
+        ? 'HOURLY'
+        : (emp.payrollTypeOverride == 'monthly' ? 'MONTHLY' : 'STORE DEFAULT');
 
     return Card(
       elevation: 0,
@@ -509,7 +515,7 @@ class _StaffScreenState extends State<StaffScreen> {
                         value: 'edit',
                         child: ListTile(
                           leading: Icon(Icons.edit_outlined),
-                          title: Text('Edit Profile, Leave / Relieve & Shift'),
+                          title: Text('Edit Profile, Pay Mode & Status'),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                         ),
@@ -586,12 +592,10 @@ class _StaffScreenState extends State<StaffScreen> {
                     'Relieved: ${AttendanceService.formatDateKeyWithDay(emp.lastWorkingDate!)}',
                     color: Colors.red.shade700,
                   ),
-                if (emp.status == 'long_leave' &&
-                    emp.leaveStartDate != null &&
-                    emp.leaveEndDate != null)
+                if (emp.status == 'long_leave' || emp.status == 'on_hold')
                   _infoPill(
-                    Icons.beach_access_rounded,
-                    'Leave: ${emp.leaveStartDate} to ${emp.leaveEndDate}',
+                    Icons.pause_circle_outline_rounded,
+                    'Open-Ended Hold (No fixed return date)',
                     color: Colors.deepOrange.shade700,
                   ),
                 if (emp.dateOfBirth != null && emp.dateOfBirth!.isNotEmpty)
@@ -599,7 +603,7 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (_isAdmin)
                   _infoPill(
                     Icons.payments_outlined,
-                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr (${emp.otRateMode})',
+                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo ($payModeLabel) • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr',
                   ),
                 _infoPill(
                   hasBoundDevice
@@ -816,6 +820,7 @@ class _StaffScreenState extends State<StaffScreen> {
     final openingAdvCtrl = TextEditingController(text: '0');
 
     String role = 'employee';
+    String payMode = 'store_default';
     String shiftId = defaultShift?.shiftId ?? 'default';
     int weeklyOff = widget.store.defaultWeeklyPaidOffDay;
     DateTime joinDateObj = DateTime.now();
@@ -886,6 +891,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       Expanded(
                         child: TextField(
                           controller: userCtrl,
+                          textCapitalization: TextCapitalization.none,
                           autocorrect: false,
                           decoration: const InputDecoration(
                             labelText: 'Login Username *',
@@ -1044,6 +1050,31 @@ class _StaffScreenState extends State<StaffScreen> {
                   ],
                   if (_isAdmin) ...[
                     const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: payMode,
+                      decoration: const InputDecoration(
+                        labelText: 'Salary Type',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'store_default',
+                          child: Text('Store Default'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'monthly',
+                          child: Text('Monthly Fixed Salary'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'hourly',
+                          child: Text('Hourly Salary (Net Hours)'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setModalState(() => payMode = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -1053,7 +1084,7 @@ class _StaffScreenState extends State<StaffScreen> {
                             onChanged: (_) =>
                                 setModalState(() => recalcAutoOt()),
                             decoration: const InputDecoration(
-                              labelText: 'Monthly Salary (₹)',
+                              labelText: 'Monthly Base (₹)',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -1182,6 +1213,10 @@ class _StaffScreenState extends State<StaffScreen> {
                                     weeklyPaidOffDay: weeklyOff,
                                     monthlyBaseSalary:
                                         double.tryParse(salaryCtrl.text) ?? 0.0,
+                                    payrollTypeOverride:
+                                        payMode == 'store_default'
+                                            ? null
+                                            : payMode,
                                     otHourlyRate:
                                         double.tryParse(otCtrl.text) ?? 0.0,
                                     otRateMode: otRateMode,
@@ -1233,24 +1268,20 @@ class _StaffScreenState extends State<StaffScreen> {
         TextEditingController(text: emp.otHourlyRate.toStringAsFixed(1));
 
     String role = emp.role;
-    String status = emp.status;
+    String status = emp.status == 'long_leave' ? 'on_hold' : emp.status;
+    String payMode = (emp.payrollTypeOverride == 'hourly' ||
+            emp.payrollTypeOverride == 'monthly')
+        ? emp.payrollTypeOverride!
+        : 'store_default';
     int weeklyOff = emp.weeklyPaidOffDay;
     bool isTestUser = emp.isTestAccount;
     String otRateMode = emp.otRateMode;
-    DateTime joinDateObj =
-        DateTime.tryParse(emp.joinDate) ?? DateTime.now();
+    DateTime joinDateObj = DateTime.tryParse(emp.joinDate) ?? DateTime.now();
     DateTime? dobObj =
         emp.dateOfBirth != null ? DateTime.tryParse(emp.dateOfBirth!) : null;
     DateTime lastWorkDateObj = emp.lastWorkingDate != null
         ? (DateTime.tryParse(emp.lastWorkingDate!) ?? DateTime.now())
         : DateTime.now();
-    DateTime leaveStartObj = emp.leaveStartDate != null
-        ? (DateTime.tryParse(emp.leaveStartDate!) ?? DateTime.now())
-        : DateTime.now();
-    DateTime leaveEndObj = emp.leaveEndDate != null
-        ? (DateTime.tryParse(emp.leaveEndDate!) ??
-            DateTime.now().add(const Duration(days: 60)))
-        : DateTime.now().add(const Duration(days: 60));
 
     String shiftId = shifts.any((s) => s.shiftId == emp.shiftId)
         ? emp.shiftId
@@ -1425,11 +1456,11 @@ class _StaffScreenState extends State<StaffScreen> {
                           DropdownMenuItem(
                               value: 'active', child: Text('Active')),
                           DropdownMenuItem(
-                              value: 'long_leave',
-                              child: Text('Long Leave (2–3 Mos)')),
+                              value: 'on_hold',
+                              child: Text('On Hold (Open-Ended)')),
                           DropdownMenuItem(
                               value: 'separated',
-                              child: Text('Relieved / Left Job')),
+                              child: Text('Relieved / Absconded')),
                         ],
                         onChanged: (v) {
                           if (v != null) setModalState(() => status = v);
@@ -1438,6 +1469,14 @@ class _StaffScreenState extends State<StaffScreen> {
                     ),
                   ],
                 ),
+                if (status == 'on_hold')
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'On Hold stops daily floor rows and paid-leave accruals without requiring a return date. Switch to Relieved / Absconded if they never return.',
+                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                  ),
                 if (status == 'separated') ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
@@ -1458,50 +1497,34 @@ class _StaffScreenState extends State<StaffScreen> {
                         'Last Working / Relieving Date: ${AttendanceService.formatDateWithDay(lastWorkDateObj)}'),
                   ),
                 ],
-                if (status == 'long_leave') ...[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: leaveStartObj,
-                              firstDate: DateTime(2024),
-                              lastDate:
-                                  DateTime.now().add(const Duration(days: 365)),
-                            );
-                            if (picked != null) {
-                              setModalState(() => leaveStartObj = picked);
-                            }
-                          },
-                          child: Text(
-                              'Leave From: ${_formatDate(leaveStartObj)}'),
-                        ),
+                const SizedBox(height: 10),
+                if (_isAdmin) ...[
+                  DropdownButtonFormField<String>(
+                    value: payMode,
+                    decoration: const InputDecoration(
+                      labelText: 'Salary Type',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'store_default',
+                        child: Text('Store Default'),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: leaveEndObj,
-                              firstDate: leaveStartObj,
-                              lastDate:
-                                  DateTime.now().add(const Duration(days: 365)),
-                            );
-                            if (picked != null) {
-                              setModalState(() => leaveEndObj = picked);
-                            }
-                          },
-                          child: Text('Leave To: ${_formatDate(leaveEndObj)}'),
-                        ),
+                      DropdownMenuItem(
+                        value: 'monthly',
+                        child: Text('Monthly Fixed Salary'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'hourly',
+                        child: Text('Hourly Salary (Net Hours)'),
                       ),
                     ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => payMode = v);
+                    },
                   ),
+                  const SizedBox(height: 10),
                 ],
-                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -1645,6 +1668,9 @@ class _StaffScreenState extends State<StaffScreen> {
                                   joinDate: _formatDate(joinDateObj),
                                   weeklyPaidOffDay: weeklyOff,
                                   monthlyBaseSalary: emp.monthlyBaseSalary,
+                                  payrollTypeOverride: payMode == 'store_default'
+                                      ? null
+                                      : payMode,
                                   payrollDivisorOverride:
                                       emp.payrollDivisorOverride,
                                   otHourlyRate:
@@ -1662,12 +1688,8 @@ class _StaffScreenState extends State<StaffScreen> {
                                   pendingDeviceId: emp.pendingDeviceId,
                                   pendingDeviceLabel: emp.pendingDeviceLabel,
                                   status: status,
-                                  leaveStartDate: status == 'long_leave'
-                                      ? _formatDate(leaveStartObj)
-                                      : null,
-                                  leaveEndDate: status == 'long_leave'
-                                      ? _formatDate(leaveEndObj)
-                                      : null,
+                                  leaveStartDate: null,
+                                  leaveEndDate: null,
                                   lastWorkingDate: status == 'separated'
                                       ? _formatDate(lastWorkDateObj)
                                       : null,
