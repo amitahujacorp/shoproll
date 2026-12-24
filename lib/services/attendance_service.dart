@@ -6,7 +6,6 @@ import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 
-typedef JsonDocRef = DocumentReference>;
 
 class PunchActionResult {
   final bool success;
@@ -88,10 +87,10 @@ class AttendanceService {
   }
 
   Future<bool> _writeWithOfflineFallback(
-    JsonDocRef docRef,
+    DocumentReference docRef,
     Map<String, dynamic> data,
   ) async {
-    try {
+       try {
       await docRef.set(data).timeout(const Duration(seconds: 2));
       return false;
     } on TimeoutException {
