@@ -608,7 +608,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
         builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.fromLTRB(
             20,
-            20,
+            16,
             20,
             MediaQuery.of(ctx).viewInsets.bottom + 20,
           ),
@@ -617,11 +617,22 @@ class _PayrollScreenState extends State<PayrollScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Log Staff Advance / Bonus / Deduction',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Log Staff Advance / Bonus / Deduction',
+                        style: TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: selectedUid,
                   decoration: const InputDecoration(
@@ -693,41 +704,59 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 TextField(
                   controller: remarksCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Remarks (e.g. Festival advance / Sales target bonus)',
+                    labelText:
+                        'Remarks (e.g. Festival advance / Sales target bonus)',
                     border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          final amt = double.tryParse(amountCtrl.text) ?? 0.0;
-                          if (amt <= 0) {
-                            _toast('Enter a valid amount greater than 0.',
-                                isError: true);
-                            return;
-                          }
-                          setModalState(() => saving = true);
-                          final emp = staff.firstWhere(
-                            (e) => e.uid == selectedUid,
-                            orElse: () => staff.first,
-                          );
-                          await _payrollService.addTransaction(
-                            store: widget.store,
-                            employee: emp,
-                            type: type,
-                            amount: amt,
-                            dateKey: AttendanceService.formatDateKey(txDate),
-                            remarks: remarksCtrl.text,
-                            loggedBy: widget.currentUser.fullName,
-                          );
-                          if (!ctx.mounted) return;
-                          Navigator.of(ctx).pop();
-                          _toast('Saved ₹${amt.toStringAsFixed(0)} $type for ${emp.fullName}');
-                        },
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(saving ? 'Saving...' : 'Save Entry'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final amt =
+                                    double.tryParse(amountCtrl.text) ?? 0.0;
+                                if (amt <= 0) {
+                                  _toast('Enter a valid amount greater than 0.',
+                                      isError: true);
+                                  return;
+                                }
+                                setModalState(() => saving = true);
+                                final emp = staff.firstWhere(
+                                  (e) => e.uid == selectedUid,
+                                  orElse: () => staff.first,
+                                );
+                                await _payrollService.addTransaction(
+                                  store: widget.store,
+                                  employee: emp,
+                                  type: type,
+                                  amount: amt,
+                                  dateKey:
+                                      AttendanceService.formatDateKey(txDate),
+                                  remarks: remarksCtrl.text,
+                                  loggedBy: widget.currentUser.fullName,
+                                );
+                                if (!ctx.mounted) return;
+                                Navigator.of(ctx).pop();
+                                _toast(
+                                    'Saved ₹${amt.toStringAsFixed(0)} $type for ${emp.fullName}');
+                              },
+                        icon: const Icon(Icons.check_rounded),
+                        label: Text(saving ? 'Saving...' : 'Save Entry'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
