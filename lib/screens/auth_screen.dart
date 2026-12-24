@@ -270,10 +270,11 @@ class _AuthScreenState extends State<AuthScreen> {
                         setupKey: keyCtrl.text,
                         newPin: newPinCtrl.text,
                       );
-                      if (!ctx.mounted) return;
+                     if (!ctx.mounted) return;
                       setDialogState(() => resetting = false);
                       if (res.success) {
                         Navigator.of(ctx).pop();
+                        if (!mounted) return;
                         setState(() {
                           _loginStoreCodeCtrl.text =
                               codeCtrl.text.trim().toUpperCase();
@@ -284,11 +285,13 @@ class _AuthScreenState extends State<AuthScreen> {
                           _statusIsError = false;
                         });
                       } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
                             content: Text(res.message),
                             backgroundColor: Colors.red.shade700,
                           ),
+                        );
+                      }
                         );
                       }
                     },
