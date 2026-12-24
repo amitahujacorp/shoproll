@@ -72,7 +72,7 @@ class AuthService {
     await _auth.signInAnonymously();
   }
 
-  Future<AuthResult> registerStoreAndAdmin({
+  Future<AuthResult> registerStoreWithAdmin({
     required String setupKey,
     required String storeName,
     required String storeCode,
@@ -197,7 +197,7 @@ class AuthService {
     }
   }
 
-  Future<AuthResult> signIn({
+  Future<AuthResult> signInEmployee({
     required String storeCode,
     required String username,
     required String pin,
@@ -231,8 +231,9 @@ class AuthService {
 
       final doc = userQuery.docs.first;
       final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      final savedSecret = (emp.customAuthSecret ?? '').trim();
 
-      if (emp.customAuthSecret.trim() != cleanPin) {
+      if (savedSecret != cleanPin) {
         return const AuthResult(
           success: false,
           message:
@@ -305,7 +306,7 @@ class AuthService {
     }
   }
 
-  Future<String?> resetAdminPinWithMasterKey({
+  Future<AuthResult> recoverAdminPinWithSetupKey({
     required String storeCode,
     required String username,
     required String setupKey,
@@ -313,13 +314,19 @@ class AuthService {
   }) async {
     try {
       if (setupKey.trim() != masterSetupKey) {
-        return 'Invalid Master Setup Key.';
+        return const AuthResult(
+          success: false,
+          message: 'Invalid Master Setup Key.',
+        );
       }
       final cleanCode = storeCode.trim().toUpperCase();
       final cleanUser = username.trim().toLowerCase();
       final cleanPin = newPin.trim();
       if (cleanPin.length < 4 || cleanPin.length > 6) {
-        return 'New PIN must be 4 to 6 digits.';
+        return const AuthResult(
+          success: false,
+          message: 'New PIN must be 4 to 6 digits.',
+        );
       }
 
       final userQuery = await _db
@@ -330,13 +337,20 @@ class AuthService {
           .get();
 
       if (userQuery.docs.isEmpty) {
-        return 'Admin user "@$cleanUser" not found in store "$cleanCode".';
+        return AuthResult(
+          success: false,
+          message:
+              'Admin user "@$cleanUser" not found in store "$cleanCode".',
+        );
       }
 
       final doc = userQuery.docs.first;
       final emp = EmployeeModel.fromMap(doc.id, doc.data());
       if (emp.role != 'admin') {
-        return 'Master key recovery is only allowed for Admin accounts.';
+        return const AuthResult(
+          success: false,
+          message: 'Master key recovery is only allowed for Admin accounts.',
+        );
       }
 
       await _db.collection('users').doc(emp.uid).update({
@@ -344,9 +358,15 @@ class AuthService {
         'status': 'active',
       });
 
-      return null;
+      return const AuthResult(
+        success: true,
+        message: 'Admin PIN updated! Tap Sign In now.',
+      );
     } catch (e) {
-      return 'Admin PIN reset failed: $e';
+      return AuthResult(
+        success: false,
+        message: 'Admin PIN reset failed: $e',
+      );
     }
   }
 
