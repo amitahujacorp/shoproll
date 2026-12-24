@@ -25,7 +25,7 @@ class _StaffScreenState extends State<StaffScreen> {
   final AuthService _authService = AuthService();
 
   String _searchQuery = '';
-  String _filterChip = 'all'; // 'all' | 'pending_device' | 'active' | 'managers' | 'inactive'
+  String _filterChip = 'all';
 
   bool get _isAdmin => widget.currentUser.role == 'admin';
   bool get _canManageStaff =>
@@ -567,7 +567,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: role,
+                          value: role,
                           decoration: const InputDecoration(
                             labelText: 'Role',
                             border: OutlineInputBorder(),
@@ -591,7 +591,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          initialValue: weeklyOff,
+                          value: weeklyOff,
                           decoration: const InputDecoration(
                             labelText: 'Weekly Paid Off',
                             border: OutlineInputBorder(),
@@ -616,7 +616,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   if (shifts.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: shiftId,
+                      value: shiftId,
                       decoration: const InputDecoration(
                         labelText: 'Assigned Shift',
                         border: OutlineInputBorder(),
@@ -806,7 +806,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     if (_isAdmin && emp.uid != widget.currentUser.uid)
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: role,
+                          value: role,
                           decoration: const InputDecoration(
                             labelText: 'Role',
                             border: OutlineInputBorder(),
@@ -824,7 +824,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        initialValue: status,
+                        value: status,
                         decoration: const InputDecoration(
                           labelText: 'Employment Status',
                           border: OutlineInputBorder(),
@@ -848,7 +848,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<int>(
-                        initialValue: weeklyOff,
+                        value: weeklyOff,
                         decoration: const InputDecoration(
                           labelText: 'Weekly Paid Off',
                           border: OutlineInputBorder(),
@@ -884,7 +884,7 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (shifts.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    initialValue: shiftId,
+                    value: shiftId,
                     decoration: const InputDecoration(
                       labelText: 'Assigned Shift',
                       border: OutlineInputBorder(),
