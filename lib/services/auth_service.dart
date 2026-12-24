@@ -61,7 +61,7 @@ class AuthService {
 
   String getDeviceLabel() => kIsWeb ? 'Mobile / Web Browser' : 'Mobile App';
 
-  Future> getSavedLoginHints() async {
+  Future<dynamic> getSavedLoginHints() async {
     final prefs = await SharedPreferences.getInstance();
     return {
       'storeCode': prefs.getString(_prefLastStoreCode) ?? '',
