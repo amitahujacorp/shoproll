@@ -285,8 +285,13 @@ class PayrollService {
     required DayOverrideMap dayOverrides,
     bool includeLiveTodayShift = false,
   }) {
-    final effectiveMode = store.effectivePayrollTypeForMonth(monthKey);
+    final effectiveMode = (emp.payrollTypeOverride == 'hourly' ||
+            emp.payrollTypeOverride == 'monthly')
+        ? emp.payrollTypeOverride!
+        : store.effectivePayrollTypeForMonth(monthKey);
+
     final standardShiftHours = _shiftDurationHours(shift);
+    final standardShiftMins = (standardShiftHours * 60).round();
     final divisorDays = _resolveDivisorDays(store, emp, monthKey);
     final perDayRate =
         divisorDays > 0 ? emp.monthlyBaseSalary / divisorDays : 0.0;
@@ -313,13 +318,12 @@ class PayrollService {
     double regularWorkedHours = 0.0;
     double shopOverrideCreditHours = 0.0;
     double weeklyOffExtraHours = 0.0;
+    double liveUncompletedTodayHours = 0.0;
 
     final recordedDates = <String>{};
 
     for (final a in empAtt) {
       recordedDates.add(a.date);
-      totalLateMins += a.lateMinutes;
-      totalEarlyMins += a.earlyLeaveMinutes;
       totalOtMins += a.overtimeMinutes;
 
       final dateParts = a.date.split('-');
@@ -332,22 +336,22 @@ class PayrollService {
           dayDate.weekday == emp.weeklyPaidOffDay;
 
       double dayNetHours = a.workedHours;
+      bool isLiveOpenTodayShift = false;
 
       if (a.isClockedIn && a.punchInTime != null) {
         if (a.date == todayStr) {
-          if (includeLiveTodayShift) {
-            int breakSoFar = a.breakMinutes;
-            if (a.isOnBreak && a.activeBreakStartTime != null) {
-              breakSoFar += now
-                  .difference(a.activeBreakStartTime!)
-                  .inMinutes
-                  .clamp(0, 300);
-            }
-            final liveMins =
-                (now.difference(a.punchInTime!).inMinutes - breakSoFar)
-                    .clamp(0, 1440);
-            dayNetHours = liveMins / 60.0;
+          isLiveOpenTodayShift = true;
+          int breakSoFar = a.breakMinutes;
+          if (a.isOnBreak && a.activeBreakStartTime != null) {
+            breakSoFar += now
+                .difference(a.activeBreakStartTime!)
+                .inMinutes
+                .clamp(0, 300);
           }
+          final liveMins =
+              (now.difference(a.punchInTime!).inMinutes - breakSoFar)
+                  .clamp(0, 1440);
+          dayNetHours = liveMins / 60.0;
         } else {
           missingPunchOutCount++;
           final endH = shift?.endHour ?? 21;
@@ -371,19 +375,46 @@ class PayrollService {
       );
       shopOverrideCreditHours += closureCredit;
 
-      if (isScheduledWeeklyOff &&
+      // Extreme late arrival safeguard: arriving more than 50% of shift late
+      // cannot be masked by the Monthly Grace pool; treat as half-day/absent
+      final isExtremeLate =
+          standardShiftMins > 0 && a.lateMinutes > (standardShiftMins * 0.5);
+
+      if (isLiveOpenTodayShift) {
+        // Do not credit a full completed day while shift is still in progress
+        liveUncompletedTodayHours += dayNetHours;
+        if (includeLiveTodayShift) {
+          regularWorkedHours += dayNetHours;
+        }
+      } else if (isScheduledWeeklyOff &&
           (a.status == 'present' || a.status == 'half_day') &&
           dayNetHours > 0) {
         weeklyOffExtraHours += dayNetHours;
       } else {
         switch (a.status) {
           case 'present':
-            presentDays++;
-            regularWorkedHours += dayNetHours;
+            if (isExtremeLate) {
+              // If worked < 25% of shift, count 0 days; if 25%-50%, count 0.5 day
+              if (dayNetHours >= (standardShiftHours * 0.25)) {
+                halfDays++;
+              } else {
+                absentDays++;
+              }
+              regularWorkedHours += dayNetHours;
+            } else {
+              presentDays++;
+              regularWorkedHours += dayNetHours;
+              totalLateMins += a.lateMinutes;
+              totalEarlyMins += a.earlyLeaveMinutes;
+            }
             break;
           case 'half_day':
             halfDays++;
             regularWorkedHours += dayNetHours;
+            if (!isExtremeLate) {
+              totalLateMins += a.lateMinutes;
+              totalEarlyMins += a.earlyLeaveMinutes;
+            }
             break;
           case 'paid_off':
             explicitPaidOffs++;
@@ -465,8 +496,10 @@ class PayrollService {
       earnedBasePay =
           double.parse((totalHourlyBaseHours * hourlyBaseRate).toStringAsFixed(0));
     } else {
-      earnedBasePay =
-          double.parse((payableDays * perDayRate).toStringAsFixed(0));
+      final liveTodayPartialPay =
+          includeLiveTodayShift ? (liveUncompletedTodayHours * hourlyBaseRate) : 0.0;
+      earnedBasePay = double.parse(
+          ((payableDays * perDayRate) + liveTodayPartialPay).toStringAsFixed(0));
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
