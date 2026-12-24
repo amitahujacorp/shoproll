@@ -84,14 +84,15 @@ class MonthlyPayslipSummary {
   final double weeklyOffExtraHours;
   final int missingPunchOutCount;
   final int totalLateMinutes;
+  final int totalEarlyLeaveMinutes;
   final int graceMinutesAllowed;
-  final int chargeableLateMinutes;
+  final int chargeableShortfallMinutes;
   final int totalOvertimeMinutes;
   final double earnedBasePay;
   final double weeklyOffExtraPay;
   final double overtimePay;
   final double bonusTotal;
-  final double latePenalty;
+  final double shortfallPenalty;
   final double advanceTotal;
   final double deductionTotal;
   final double netPayable;
@@ -121,23 +122,26 @@ class MonthlyPayslipSummary {
     required this.weeklyOffExtraHours,
     required this.missingPunchOutCount,
     required this.totalLateMinutes,
+    this.totalEarlyLeaveMinutes = 0,
     required this.graceMinutesAllowed,
-    required this.chargeableLateMinutes,
+    required this.chargeableShortfallMinutes,
     required this.totalOvertimeMinutes,
     required this.earnedBasePay,
     required this.weeklyOffExtraPay,
     required this.overtimePay,
     required this.bonusTotal,
-    required this.latePenalty,
+    required this.shortfallPenalty,
     required this.advanceTotal,
     required this.deductionTotal,
     required this.netPayable,
     this.isLockedSnapshot = false,
   });
 
+  int get totalShortfallMinutes => totalLateMinutes + totalEarlyLeaveMinutes;
   double get grossEarnings =>
       earnedBasePay + weeklyOffExtraPay + overtimePay + bonusTotal;
-  double get totalDeductions => latePenalty + advanceTotal + deductionTotal;
+  double get totalDeductions =>
+      shortfallPenalty + advanceTotal + deductionTotal;
 
   Map<String, dynamic> toMap() => {
         'uid': uid,
@@ -163,14 +167,15 @@ class MonthlyPayslipSummary {
         'weeklyOffExtraHours': weeklyOffExtraHours,
         'missingPunchOutCount': missingPunchOutCount,
         'totalLateMinutes': totalLateMinutes,
+        'totalEarlyLeaveMinutes': totalEarlyLeaveMinutes,
         'graceMinutesAllowed': graceMinutesAllowed,
-        'chargeableLateMinutes': chargeableLateMinutes,
+        'chargeableShortfallMinutes': chargeableShortfallMinutes,
         'totalOvertimeMinutes': totalOvertimeMinutes,
         'earnedBasePay': earnedBasePay,
         'weeklyOffExtraPay': weeklyOffExtraPay,
         'overtimePay': overtimePay,
         'bonusTotal': bonusTotal,
-        'latePenalty': latePenalty,
+        'shortfallPenalty': shortfallPenalty,
         'advanceTotal': advanceTotal,
         'deductionTotal': deductionTotal,
         'netPayable': netPayable,
@@ -206,14 +211,17 @@ class MonthlyPayslipSummary {
       weeklyOffExtraHours: toDbl(map['weeklyOffExtraHours']),
       missingPunchOutCount: toInt(map['missingPunchOutCount']),
       totalLateMinutes: toInt(map['totalLateMinutes']),
+      totalEarlyLeaveMinutes: toInt(map['totalEarlyLeaveMinutes']),
       graceMinutesAllowed: toInt(map['graceMinutesAllowed']),
-      chargeableLateMinutes: toInt(map['chargeableLateMinutes']),
+      chargeableShortfallMinutes: toInt(
+          map['chargeableShortfallMinutes'] ?? map['chargeableLateMinutes']),
       totalOvertimeMinutes: toInt(map['totalOvertimeMinutes']),
       earnedBasePay: toDbl(map['earnedBasePay']),
       weeklyOffExtraPay: toDbl(map['weeklyOffExtraPay']),
       overtimePay: toDbl(map['overtimePay']),
       bonusTotal: toDbl(map['bonusTotal']),
-      latePenalty: toDbl(map['latePenalty']),
+      shortfallPenalty:
+          toDbl(map['shortfallPenalty'] ?? map['latePenalty']),
       advanceTotal: toDbl(map['advanceTotal']),
       deductionTotal: toDbl(map['deductionTotal']),
       netPayable: toDbl(map['netPayable']),
