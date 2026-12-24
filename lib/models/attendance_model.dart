@@ -140,9 +140,11 @@ class AttendanceModel {
 class ShopDayOverrideModel {
   final String date; // YYYY-MM-DD
   final String monthKey; // YYYY-MM
-  final String type; // 'normal' | 'early_close' | 'late_open' | 'holiday'
+  final String type; // 'normal' | 'custom_hours' | 'holiday'
+  final bool hasLateOpen;
   final int? actualOpenHour;
   final int? actualOpenMinute;
+  final bool hasCustomClose;
   final int? actualCloseHour;
   final int? actualCloseMinute;
   final String reason;
@@ -151,24 +153,35 @@ class ShopDayOverrideModel {
     required this.date,
     required this.monthKey,
     this.type = 'normal',
+    this.hasLateOpen = false,
     this.actualOpenHour,
     this.actualOpenMinute,
+    this.hasCustomClose = false,
     this.actualCloseHour,
     this.actualCloseMinute,
     this.reason = '',
   });
 
   factory ShopDayOverrideModel.fromMap(String dateId, Map<String, dynamic> map) {
+    final legacyType = (map['type'] ?? 'normal').toString();
+    final hasLate = map['hasLateOpen'] == true || legacyType == 'late_open';
+    final hasClose =
+        map['hasCustomClose'] == true || legacyType == 'early_close';
+
     return ShopDayOverrideModel(
       date: dateId,
       monthKey: (map['monthKey'] ?? dateId.substring(0, 7)).toString(),
-      type: (map['type'] ?? 'normal').toString(),
+      type: legacyType == 'late_open' || legacyType == 'early_close'
+          ? 'custom_hours'
+          : legacyType,
+      hasLateOpen: hasLate,
       actualOpenHour: map['actualOpenHour'] != null
           ? AttendanceModel._toInt(map['actualOpenHour'], 10)
           : null,
       actualOpenMinute: map['actualOpenMinute'] != null
           ? AttendanceModel._toInt(map['actualOpenMinute'], 0)
           : null,
+      hasCustomClose: hasClose,
       actualCloseHour: map['actualCloseHour'] != null
           ? AttendanceModel._toInt(map['actualCloseHour'], 21)
           : null,
@@ -179,12 +192,28 @@ class ShopDayOverrideModel {
     );
   }
 
+  String get summaryLabel {
+    if (type == 'holiday') return 'PAID STORE HOLIDAY';
+    final parts = <String>[];
+    if (hasLateOpen && actualOpenHour != null) {
+      parts.add(
+          'Opened ${actualOpenHour.toString().padLeft(2, '0')}:${(actualOpenMinute ?? 0).toString().padLeft(2, '0')}');
+    }
+    if (hasCustomClose && actualCloseHour != null) {
+      parts.add(
+          'Closed ${actualCloseHour.toString().padLeft(2, '0')}:${(actualCloseMinute ?? 0).toString().padLeft(2, '0')}');
+    }
+    return parts.isEmpty ? 'CUSTOM HOURS' : parts.join(' • ');
+  }
+
   Map<String, dynamic> toMap() => {
         'date': date,
         'monthKey': monthKey,
         'type': type,
+        'hasLateOpen': hasLateOpen,
         'actualOpenHour': actualOpenHour,
         'actualOpenMinute': actualOpenMinute,
+        'hasCustomClose': hasCustomClose,
         'actualCloseHour': actualCloseHour,
         'actualCloseMinute': actualCloseMinute,
         'reason': reason.trim(),
