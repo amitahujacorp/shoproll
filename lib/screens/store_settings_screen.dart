@@ -1,0 +1,571 @@
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import '../models/shift_model.dart';
+import '../models/store_model.dart';
+import '../services/store_service.dart';
+
+class StoreSettingsScreen extends StatefulWidget {
+  final StoreModel store;
+  final bool isAdmin;
+
+  const StoreSettingsScreen({
+    super.key,
+    required this.store,
+    required this.isAdmin,
+  });
+
+  @override
+  State<StoreSettingsScreen> createState() => _StoreSettingsScreenState();
+}
+
+class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
+  final StoreService _storeService = StoreService();
+
+  late TextEditingController _nameCtrl;
+  late TextEditingController _addressCtrl;
+  late TextEditingController _latCtrl;
+  late TextEditingController _lngCtrl;
+  late TextEditingController _radiusCtrl;
+  late TextEditingController _otBufferCtrl;
+  late TextEditingController _graceCtrl;
+
+  late int _autoCloseHour;
+  late int _autoCloseMinute;
+  late String _divisorMode;
+  late int _defaultWeeklyOff;
+  late bool _allowMgrTx;
+  late bool _allowMgrEdits;
+
+  bool _capturingGps = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.store;
+    _nameCtrl = TextEditingController(text: s.storeName);
+    _addressCtrl = TextEditingController(text: s.address);
+    _latCtrl = TextEditingController(text: s.latitude.toStringAsFixed(6));
+    _lngCtrl = TextEditingController(text: s.longitude.toStringAsFixed(6));
+    _radiusCtrl =
+        TextEditingController(text: s.geofenceRadiusMeters.toStringAsFixed(0));
+    _otBufferCtrl = TextEditingController(text: s.otBufferMinutes.toString());
+    _graceCtrl =
+        TextEditingController(text: s.defaultMonthlyGraceMinutes.toString());
+    _autoCloseHour = s.autoCloseHour;
+    _autoCloseMinute = s.autoCloseMinute;
+    _divisorMode = s.payrollDivisorMode;
+    _defaultWeeklyOff = s.defaultWeeklyPaidOffDay;
+    _allowMgrTx = s.allowManagerTransactions;
+    _allowMgrEdits = s.allowManagerPunchEdits;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _addressCtrl.dispose();
+    _latCtrl.dispose();
+    _lngCtrl.dispose();
+    _radiusCtrl.dispose();
+    _otBufferCtrl.dispose();
+    _graceCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toast(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _captureCurrentStoreLocation() async {
+    setState(() => _capturingGps = true);
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        _toast('Location permission denied. Allow GPS in browser settings.',
+            isError: true);
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      setState(() {
+        _latCtrl.text = pos.latitude.toStringAsFixed(6);
+        _lngCtrl.text = pos.longitude.toStringAsFixed(6);
+      });
+      _toast(
+          'Captured GPS (±${pos.accuracy.toStringAsFixed(0)}m accuracy). Tap Save Settings!');
+    } catch (e) {
+      _toast('Could not read GPS: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _capturingGps = false);
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    if (!widget.isAdmin) return;
+    setState(() => _saving = true);
+
+    try {
+      final updated = StoreModel(
+        storeId: widget.store.storeId,
+        storeCode: widget.store.storeCode,
+        storeName: _nameCtrl.text.trim().isEmpty
+            ? widget.store.storeName
+            : _nameCtrl.text.trim(),
+        address: _addressCtrl.text.trim(),
+        ownerName: widget.store.ownerName,
+        ownerUid: widget.store.ownerUid,
+        contactNumber: widget.store.contactNumber,
+        latitude: double.tryParse(_latCtrl.text) ?? widget.store.latitude,
+        longitude: double.tryParse(_lngCtrl.text) ?? widget.store.longitude,
+        geofenceRadiusMeters:
+            (double.tryParse(_radiusCtrl.text) ?? 75.0).clamp(30.0, 300.0),
+        autoCloseHour: _autoCloseHour,
+        autoCloseMinute: _autoCloseMinute,
+        otBufferMinutes:
+            (int.tryParse(_otBufferCtrl.text) ?? 30).clamp(0, 180),
+        defaultMonthlyGraceMinutes:
+            (int.tryParse(_graceCtrl.text) ?? 180).clamp(0, 1440),
+        payrollDivisorMode: _divisorMode,
+        defaultWeeklyPaidOffDay: _defaultWeeklyOff,
+        allowManagerTransactions: _allowMgrTx,
+        allowManagerPunchEdits: _allowMgrEdits,
+      );
+
+      await _storeService.updateStoreSettings(updated);
+      _toast('Store settings saved!');
+    } catch (e) {
+      _toast('Save failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F7F6),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
+        children: [
+          _sectionCard(
+            title: 'Store Geofence & GPS Location',
+            icon: Icons.location_on_rounded,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                enabled: widget.isAdmin,
+                decoration: const InputDecoration(
+                  labelText: 'Store Name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressCtrl,
+                enabled: widget.isAdmin,
+                decoration: const InputDecoration(
+                  labelText: 'Store Address',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _latCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Latitude',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _lngCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Longitude',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _radiusCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Allowed Radius (30–300m)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  if (widget.isAdmin) ...[
+                    const SizedBox(width: 10),
+                    FilledButton.tonalIcon(
+                      onPressed:
+                          _capturingGps ? null : _captureCurrentStoreLocation,
+                      icon: const Icon(Icons.my_location_rounded, size: 18),
+                      label: Text(_capturingGps ? 'Reading...' : 'Use Store GPS'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _sectionCard(
+            title: 'Attendance & Payroll Rules',
+            icon: Icons.rule_rounded,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _graceCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Default Monthly Grace (mins)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _otBufferCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'OT Start Buffer (mins)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _divisorMode,
+                decoration: const InputDecoration(
+                  labelText: 'Daily Salary Divisor Formula',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'fixed_30',
+                    child: Text('Fixed 30 Days (Salary ÷ 30)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'calendar_days',
+                    child: Text('Actual Calendar Days (28/30/31)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'working_days',
+                    child: Text('Working Days Only (Excludes Offs)'),
+                  ),
+                ],
+                onChanged: widget.isAdmin
+                    ? (v) {
+                        if (v != null) setState(() => _divisorMode = v);
+                      }
+                    : null,
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                initialValue: _defaultWeeklyOff,
+                decoration: const InputDecoration(
+                  labelText: 'Default Weekly Paid Off Day',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 7, child: Text('Sunday')),
+                  DropdownMenuItem(value: 1, child: Text('Monday')),
+                  DropdownMenuItem(value: 2, child: Text('Tuesday')),
+                  DropdownMenuItem(value: 3, child: Text('Wednesday')),
+                  DropdownMenuItem(value: 4, child: Text('Thursday')),
+                  DropdownMenuItem(value: 5, child: Text('Friday')),
+                  DropdownMenuItem(value: 6, child: Text('Saturday')),
+                  DropdownMenuItem(value: 0, child: Text('None')),
+                ],
+                onChanged: widget.isAdmin
+                    ? (v) {
+                        if (v != null) setState(() => _defaultWeeklyOff = v);
+                      }
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow Managers to Log Advances & Bonuses'),
+                value: _allowMgrTx,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _allowMgrTx = v)
+                    : null,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow Managers to Edit Staff Punches'),
+                value: _allowMgrEdits,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _allowMgrEdits = v)
+                    : null,
+              ),
+              if (widget.isAdmin) ...[
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _saveSettings,
+                  icon: const Icon(Icons.save_rounded),
+                  label: Text(_saving ? 'Saving...' : 'Save Store Settings'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildShiftsSection(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildShiftsSection() {
+    return StreamBuilder<List<ShiftModel>>(
+      stream: _storeService.streamShifts(widget.store.storeId),
+      builder: (context, snap) {
+        final shifts = snap.data ?? const <ShiftModel>[];
+        return _sectionCard(
+          title: 'Store Shifts (${shifts.length})',
+          icon: Icons.access_time_filled_rounded,
+          trailing: widget.isAdmin
+              ? TextButton.icon(
+                  onPressed: () => _openShiftDialog(null),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Shift'),
+                )
+              : null,
+          children: [
+            if (shifts.isEmpty)
+              const Text('No shifts configured yet.',
+                  style: TextStyle(color: Colors.black54)),
+            for (final s in shifts)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(s.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  '${s.formattedWindow} • Grace: ${s.dailyGraceMinutes}m • Full Day: ${s.minFullDayHours}h',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: widget.isAdmin
+                    ? IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        onPressed: () => _openShiftDialog(s),
+                      )
+                    : null,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _openShiftDialog(ShiftModel? existing) {
+    final nameCtrl =
+        TextEditingController(text: existing?.name ?? 'Morning / Floor Shift');
+    int startH = existing?.startHour ?? 10;
+    int startM = existing?.startMinute ?? 0;
+    int endH = existing?.endHour ?? 21;
+    int endM = existing?.endMinute ?? 0;
+    final graceCtrl = TextEditingController(
+        text: (existing?.dailyGraceMinutes ?? 10).toString());
+    final fullDayCtrl = TextEditingController(
+        text: (existing?.minFullDayHours ?? 8.5).toString());
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add New Shift' : 'Edit Shift'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Shift Name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime:
+                                TimeOfDay(hour: startH, minute: startM),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              startH = picked.hour;
+                              startM = picked.minute;
+                            });
+                          }
+                        },
+                        child: Text(
+                            'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay(hour: endH, minute: endM),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              endH = picked.hour;
+                              endM = picked.minute;
+                            });
+                          }
+                        },
+                        child: Text(
+                            'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: graceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Daily Grace (mins)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: fullDayCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Full Day (hrs)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final id = existing?.shiftId ??
+                    'shift_${DateTime.now().millisecondsSinceEpoch}';
+                final shift = ShiftModel(
+                  shiftId: id,
+                  name: nameCtrl.text.trim().isEmpty
+                      ? 'Store Shift'
+                      : nameCtrl.text.trim(),
+                  startHour: startH,
+                  startMinute: startM,
+                  endHour: endH,
+                  endMinute: endM,
+                  dailyGraceMinutes: int.tryParse(graceCtrl.text) ?? 10,
+                  minHalfDayHours: existing?.minHalfDayHours ?? 4.5,
+                  minFullDayHours: double.tryParse(fullDayCtrl.text) ?? 8.5,
+                );
+                await _storeService.saveShift(widget.store.storeId, shift);
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                _toast('Shift saved!');
+              },
+              child: const Text('Save Shift'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCard({
+    required String title,
+    required IconData icon,
+    Widget? trailing,
+    required List<Widget> children,
+  }) {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: const Color(0xFF0F766E), size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+            const Divider(height: 20),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+}
