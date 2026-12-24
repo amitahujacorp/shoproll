@@ -138,9 +138,11 @@ class _AuthScreenState extends State<AuthScreen> {
       }
       if (perm == LocationPermission.denied ||
           perm == LocationPermission.deniedForever) {
+        if (!mounted) return;
         setState(() {
           _busy = false;
-          _statusMessage = 'Location permission denied. You can set GPS later in Store Settings.';
+          _statusMessage =
+              'Location permission denied. You can set GPS later in Store Settings.';
           _statusIsError = true;
         });
         return;
@@ -151,6 +153,7 @@ class _AuthScreenState extends State<AuthScreen> {
           accuracy: LocationAccuracy.high,
         ),
       );
+      if (!mounted) return;
       setState(() {
         _lat = pos.latitude;
         _lng = pos.longitude;
@@ -161,6 +164,7 @@ class _AuthScreenState extends State<AuthScreen> {
         _statusIsError = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _statusMessage = 'Could not read GPS: $e';
@@ -223,6 +227,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: userCtrl,
+                  textCapitalization: TextCapitalization.none,
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: 'Admin Username',
@@ -270,7 +275,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         setupKey: keyCtrl.text,
                         newPin: newPinCtrl.text,
                       );
-                     if (!ctx.mounted) return;
+                      if (!ctx.mounted) return;
                       setDialogState(() => resetting = false);
                       if (res.success) {
                         Navigator.of(ctx).pop();
@@ -290,8 +295,6 @@ class _AuthScreenState extends State<AuthScreen> {
                             content: Text(res.message),
                             backgroundColor: Colors.red.shade700,
                           ),
-                        );
-                      }
                         );
                       }
                     },
@@ -343,7 +346,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           ? 'Register New Store & Admin'
                           : 'Store Attendance & Payroll Login',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13, color: Colors.black54),
+                      style:
+                          const TextStyle(fontSize: 13, color: Colors.black54),
                     ),
                     const SizedBox(height: 18),
                     if (_statusMessage != null) ...[
@@ -385,6 +389,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: _loginUsernameCtrl,
+                        textCapitalization: TextCapitalization.none,
                         autocorrect: false,
                         decoration: const InputDecoration(
                           labelText: 'Username',
@@ -502,6 +507,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           Expanded(
                             child: TextField(
                               controller: _regUsernameCtrl,
+                              textCapitalization: TextCapitalization.none,
                               autocorrect: false,
                               decoration: const InputDecoration(
                                 labelText: 'Admin Username *',
@@ -537,7 +543,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
-                        value: _payrollType,
+                        initialValue: _payrollType,
                         decoration: const InputDecoration(
                           labelText: 'Default Payroll System',
                           border: OutlineInputBorder(),
@@ -568,7 +574,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       hour: _shiftStartHour,
                                       minute: _shiftStartMinute),
                                 );
-                                if (p != null) {
+                                if (p != null && mounted) {
                                   setState(() {
                                     _shiftStartHour = p.hour;
                                     _shiftStartMinute = p.minute;
@@ -589,7 +595,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       hour: _shiftEndHour,
                                       minute: _shiftEndMinute),
                                 );
-                                if (p != null) {
+                                if (p != null && mounted) {
                                   setState(() {
                                     _shiftEndHour = p.hour;
                                     _shiftEndMinute = p.minute;
