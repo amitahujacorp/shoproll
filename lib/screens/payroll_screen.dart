@@ -1,0 +1,739 @@
+import 'package:flutter/material.dart';
+import '../models/attendance_model.dart';
+import '../models/employee_model.dart';
+import '../models/payroll_models.dart';
+import '../models/shift_model.dart';
+import '../models/store_model.dart';
+import '../services/attendance_service.dart';
+import '../services/payroll_service.dart';
+import '../services/store_service.dart';
+
+class PayrollScreen extends StatefulWidget {
+  final EmployeeModel currentUser;
+  final StoreModel store;
+
+  const PayrollScreen({
+    super.key,
+    required this.currentUser,
+    required this.store,
+  });
+
+  @override
+  State<PayrollScreen> createState() => _PayrollScreenState();
+}
+
+class _PayrollScreenState extends State<PayrollScreen> {
+  final PayrollService _payrollService = PayrollService();
+  final StoreService _storeService = StoreService();
+
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _includeTestAccounts = false;
+  String _searchQuery = '';
+
+  bool get _isAdmin => widget.currentUser.role == 'admin';
+  bool get _canLogTransactions =>
+      _isAdmin ||
+      (widget.currentUser.role == 'manager' &&
+          widget.store.allowManagerTransactions);
+
+  void _toast(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _prevMonth() {
+    setState(() {
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1);
+    });
+  }
+
+  void _nextMonth() {
+    final now = DateTime.now();
+    if (_selectedMonth.year == now.year && _selectedMonth.month == now.month) {
+      return;
+    }
+    setState(() {
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1);
+    });
+  }
+
+  ShiftModel? _resolveShift(EmployeeModel emp, List<ShiftModel> shifts) {
+    for (final s in shifts) {
+      if (s.shiftId == emp.shiftId) return s;
+    }
+    return shifts.isNotEmpty ? shifts.first : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final monthKey = PayrollService.formatMonthKey(_selectedMonth);
+
+    return StreamBuilder<List<ShiftModel>>(
+      stream: _storeService.streamShifts(widget.store.storeId),
+      builder: (context, shiftSnap) {
+        final shifts = shiftSnap.data ?? const <ShiftModel>[];
+
+        return StreamBuilder<List<EmployeeModel>>(
+          stream: _storeService.streamEmployees(widget.store.storeId),
+          builder: (context, empSnap) {
+            final allEmployees = empSnap.data ?? const <EmployeeModel>[];
+            final visibleStaff = allEmployees.where((e) {
+              if (!_includeTestAccounts && e.isTestAccount) return false;
+              if (!_isAdmin && e.uid != widget.currentUser.uid) {
+                return e.role != 'admin';
+              }
+              return true;
+            }).toList();
+
+            return StreamBuilder>(
+              stream: _payrollService.streamLockedMonthSnapshots(
+                widget.store.storeId,
+                monthKey,
+              ),
+              builder: (context, lockSnap) {
+                final lockedSnapshots =
+                    lockSnap.data ?? const <String, MonthlyPayslipSummary>{};
+                final isMonthLocked = lockedSnapshots.isNotEmpty;
+
+                return StreamBuilder<List<AttendanceModel>>(
+                  stream: _payrollService.streamMonthlyAttendance(
+                    widget.store.storeId,
+                    monthKey,
+                  ),
+                  builder: (context, attSnap) {
+                    final monthAtt = attSnap.data ?? const <AttendanceModel>[];
+
+                    return StreamBuilder>(
+                      stream: _payrollService.streamMonthlyDayOverrides(
+                        widget.store.storeId,
+                        monthKey,
+                      ),
+                      builder: (context, ovSnap) {
+                        final dayOverrides = ovSnap.data ??
+                            const <String, ShopDayOverrideModel>{};
+
+                        return StreamBuilder<List<StaffTransactionModel>>(
+                          stream: _payrollService.streamMonthlyTransactions(
+                            widget.store.storeId,
+                            monthKey,
+                          ),
+                          builder: (context, txSnap) {
+                            final monthTx =
+                                txSnap.data ?? const <StaffTransactionModel>[];
+
+                            final summaries = visibleStaff.map((emp) {
+                              if (isMonthLocked &&
+                                  lockedSnapshots.containsKey(emp.uid)) {
+                                return lockedSnapshots[emp.uid]!;
+                              }
+                              return _payrollService.calculateEmployeePayroll(
+                                store: widget.store,
+                                emp: emp,
+                                shift: _resolveShift(emp, shifts),
+                                monthKey: monthKey,
+                                allAttendance: monthAtt,
+                                allTransactions: monthTx,
+                                dayOverrides: dayOverrides,
+                              );
+                            }).toList();
+
+                            final filteredSummaries = summaries.where((s) {
+                              if (_searchQuery.isEmpty) return true;
+                              return s.employeeName
+                                  .toLowerCase()
+                                  .contains(_searchQuery.toLowerCase());
+                            }).toList();
+
+                            double totalNetPayroll = 0.0;
+                            double totalAdvances = 0.0;
+                            double totalExtraAndOt = 0.0;
+                            for (final s in summaries) {
+                              totalNetPayroll += s.netPayable;
+                              totalAdvances += s.advanceTotal;
+                              totalExtraAndOt +=
+                                  s.overtimePay + s.weeklyOffExtraPay;
+                            }
+
+                            return Scaffold(
+                              backgroundColor: const Color(0xFFF4F7F6),
+                              floatingActionButton: _canLogTransactions &&
+                                      !isMonthLocked &&
+                                      visibleStaff.isNotEmpty
+                                  ? FloatingActionButton.extended(
+                                      onPressed: () =>
+                                          _openAddTransactionSheet(visibleStaff),
+                                      icon: const Icon(Icons.add_card_rounded),
+                                      label: const Text('Advance / Bonus'),
+                                    )
+                                  : null,
+                              body: ListView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 12, 12, 88),
+                                children: [
+                                  _buildMonthHeaderCard(
+                                    monthKey: monthKey,
+                                    isMonthLocked: isMonthLocked,
+                                    allSummaries: summaries,
+                                    totalNet: totalNetPayroll,
+                                    totalAdvances: totalAdvances,
+                                    totalOt: totalExtraAndOt,
+                                    staffCount: summaries.length,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  for (final slip in filteredSummaries)
+                                    _buildPayslipCard(
+                                      slip: slip,
+                                      empTx: monthTx
+                                          .where((t) => t.uid == slip.uid)
+                                          .toList(),
+                                    ),
+                                  if (monthTx.isNotEmpty) ...[
+                                    const SizedBox(height: 14),
+                                    _buildTransactionsLedgerCard(
+                                      monthTx,
+                                      isMonthLocked: isMonthLocked,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildMonthHeaderCard({
+    required String monthKey,
+    required bool isMonthLocked,
+    required List<MonthlyPayslipSummary> allSummaries,
+    required double totalNet,
+    required double totalAdvances,
+    required double totalOt,
+    required int staffCount,
+  }) {
+    final now = DateTime.now();
+    final isCurrentMonth =
+        _selectedMonth.year == now.year && _selectedMonth.month == now.month;
+    final activeMode = widget.store.effectivePayrollTypeForMonth(monthKey);
+
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  onPressed: _prevMonth,
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        'Payroll ($monthKey • ${activeMode.toUpperCase()})',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        isMonthLocked
+                            ? 'FINALIZED & LOCKED SNAPSHOT'
+                            : '$staffCount staff • Open Month',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: isMonthLocked
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: isMonthLocked
+                              ? Colors.indigo.shade700
+                              : Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: isCurrentMonth ? null : _nextMonth,
+                ),
+              ],
+            ),
+            if (_isAdmin) ...[
+              const SizedBox(height: 6),
+              if (isMonthLocked)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await _payrollService.unlockMonthPayroll(
+                        widget.store.storeId, monthKey);
+                    _toast('Unlocked $monthKey payroll');
+                  },
+                  icon: const Icon(Icons.lock_open_rounded, size: 17),
+                  label: const Text('Unlock Month to Re-Edit'),
+                )
+              else
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    await _payrollService.lockMonthPayroll(
+                      storeId: widget.store.storeId,
+                      monthKey: monthKey,
+                      slips: allSummaries,
+                      lockedBy: widget.currentUser.fullName,
+                    );
+                    _toast('Locked & finalized $monthKey payroll snapshot!');
+                  },
+                  icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                  label: const Text('Finalize & Lock Month'),
+                ),
+              const Divider(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _kpiTile(
+                      'Net Payroll',
+                      '₹${totalNet.toStringAsFixed(0)}',
+                      Colors.teal.shade800,
+                    ),
+                  ),
+                  Expanded(
+                    child: _kpiTile(
+                      'Advances',
+                      '₹${totalAdvances.toStringAsFixed(0)}',
+                      Colors.deepOrange.shade700,
+                    ),
+                  ),
+                  Expanded(
+                    child: _kpiTile(
+                      'OT + Off Work',
+                      '₹${totalOt.toStringAsFixed(0)}',
+                      Colors.indigo.shade700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              onChanged: (v) => setState(() => _searchQuery = v.trim()),
+              decoration: InputDecoration(
+                hintText: 'Search staff payslip...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+            ),
+            Row(
+              children: [
+                Checkbox(
+                  value: _includeTestAccounts,
+                  onChanged: (v) =>
+                      setState(() => _includeTestAccounts = v ?? false),
+                ),
+                const Text('Include Test Accounts',
+                    style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kpiTile(String label, String val, Color color) {
+    return Column(
+      children: [
+        Text(
+          val,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+      ],
+    );
+  }
+
+  Widget _buildPayslipCard({
+    required MonthlyPayslipSummary slip,
+    required List<StaffTransactionModel> empTx,
+  }) {
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            slip.employeeName,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (slip.isTestAccount)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade100,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                'TEST',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                            ),
+                          if (slip.missingPunchOutCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.red.shade50,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '${slip.missingPunchOutCount} Missing Out (Capped)',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red.shade800,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Text(
+                        slip.payrollModeUsed == 'hourly'
+                            ? 'Net Worked: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h • Rate ₹${slip.hourlyBaseRate.toStringAsFixed(1)}/hr'
+                            : 'Payable: ${slip.payableDays.toStringAsFixed(1)}/${slip.divisorDays} days • Base ₹${slip.monthlyBaseSalary.toStringAsFixed(0)}/mo',
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black54),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '₹${slip.netPayable.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: slip.netPayable >= 0
+                            ? Colors.teal.shade800
+                            : Colors.red.shade700,
+                      ),
+                    ),
+                    const Text(
+                      'Net Payable',
+                      style: TextStyle(fontSize: 10, color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(
+                  'Earned: ₹${slip.earnedBasePay.toStringAsFixed(0)}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                if (slip.weeklyOffExtraPay > 0)
+                  Text(
+                    '+Off Work: ₹${slip.weeklyOffExtraPay.toStringAsFixed(0)} (${slip.weeklyOffExtraHours.toStringAsFixed(1)}h)',
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.deepPurple.shade700),
+                  ),
+                if (slip.overtimePay > 0)
+                  Text(
+                    '+OT: ₹${slip.overtimePay.toStringAsFixed(0)} (${slip.totalOvertimeMinutes}m)',
+                    style: TextStyle(fontSize: 12, color: Colors.indigo.shade700),
+                  ),
+                if (slip.bonusTotal > 0)
+                  Text(
+                    '+Bonus: ₹${slip.bonusTotal.toStringAsFixed(0)}',
+                    style: TextStyle(fontSize: 12, color: Colors.green.shade700),
+                  ),
+                if (slip.advanceTotal > 0)
+                  Text(
+                    '-Advance: ₹${slip.advanceTotal.toStringAsFixed(0)}',
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.deepOrange.shade700),
+                  ),
+                if (slip.latePenalty > 0)
+                  Text(
+                    '-Late: ₹${slip.latePenalty.toStringAsFixed(0)} (${slip.chargeableLateMinutes}m)',
+                    style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                  ),
+                if (slip.deductionTotal > 0)
+                  Text(
+                    '-Ded: ₹${slip.deductionTotal.toStringAsFixed(0)}',
+                    style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: () => _payrollService.printOrDownloadPayslipPdf(
+                  store: widget.store,
+                  slip: slip,
+                  empTransactions: empTx,
+                ),
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                label: const Text('PDF Payslip'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransactionsLedgerCard(
+    List<StaffTransactionModel> txList, {
+    required bool isMonthLocked,
+  }) {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Month Advances, Bonuses & Deductions',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            ),
+            const Divider(height: 16),
+            for (final tx in txList)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  '${tx.employeeName} • ${tx.type.toUpperCase()}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${tx.date}${tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '₹${tx.amount.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: tx.type == 'bonus'
+                            ? Colors.green.shade700
+                            : Colors.deepOrange.shade700,
+                      ),
+                    ),
+                    if (_isAdmin && !isMonthLocked)
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            size: 18, color: Colors.red),
+                        onPressed: () async {
+                          await _payrollService.deleteTransaction(
+                              widget.store.storeId, tx.txId);
+                          _toast('Deleted entry');
+                        },
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openAddTransactionSheet(List<EmployeeModel> staff) {
+    String selectedUid = staff.first.uid;
+    String type = 'advance';
+    final amountCtrl = TextEditingController();
+    final remarksCtrl = TextEditingController();
+    DateTime txDate = DateTime.now();
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Log Staff Advance / Bonus / Deduction',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  value: selectedUid,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Staff Member',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: staff
+                      .map((e) => DropdownMenuItem(
+                            value: e.uid,
+                            child: Text(e.fullName),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setModalState(() => selectedUid = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(
+                    labelText: 'Transaction Type',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'advance',
+                      child: Text('Cash Advance (Deducted from Salary)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'bonus',
+                      child: Text('Bonus / Incentive (Added to Salary)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'deduction',
+                      child: Text('Other Deduction (Deducted from Salary)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setModalState(() => type = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Amount (₹) *',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: txDate,
+                      firstDate: DateTime(2025),
+                      lastDate: DateTime.now().add(const Duration(days: 7)),
+                    );
+                    if (picked != null) {
+                      setModalState(() => txDate = picked);
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_today_rounded, size: 17),
+                  label: Text(
+                      'Date: ${AttendanceService.formatDateKey(txDate)}'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: remarksCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (e.g. Festival advance / Sales target bonus)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final amt = double.tryParse(amountCtrl.text) ?? 0.0;
+                          if (amt <= 0) {
+                            _toast('Enter a valid amount greater than 0.',
+                                isError: true);
+                            return;
+                          }
+                          setModalState(() => saving = true);
+                          final emp = staff.firstWhere(
+                            (e) => e.uid == selectedUid,
+                            orElse: () => staff.first,
+                          );
+                          await _payrollService.addTransaction(
+                            store: widget.store,
+                            employee: emp,
+                            type: type,
+                            amount: amt,
+                            dateKey: AttendanceService.formatDateKey(txDate),
+                            remarks: remarksCtrl.text,
+                            loggedBy: widget.currentUser.fullName,
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.of(ctx).pop();
+                          _toast('Saved ₹${amt.toStringAsFixed(0)} $type for ${emp.fullName}');
+                        },
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(saving ? 'Saving...' : 'Save Entry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
