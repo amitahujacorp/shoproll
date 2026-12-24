@@ -58,7 +58,8 @@ class _StaffScreenState extends State<StaffScreen> {
     required ShiftModel? shift,
   }) {
     if (monthlySalary <= 0) return 0.0;
-    final divisor = widget.store.payrollDivisorMode == 'working_days' ? 26.0 : 30.0;
+    final divisor =
+        widget.store.payrollDivisorMode == 'working_days' ? 26.0 : 30.0;
     double shiftHours = 11.0;
     if (shift != null) {
       final startMins = shift.startHour * 60 + shift.startMinute;
@@ -92,14 +93,21 @@ class _StaffScreenState extends State<StaffScreen> {
             ),
             if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty)
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-                title: const Text('Remove Photo', style: TextStyle(color: Colors.red)),
+                leading:
+                    const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                title: const Text('Remove Photo',
+                    style: TextStyle(color: Colors.red)),
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   await _storeService.updateEmployeePhoto(emp.uid, null);
                   _toast('Removed photo for ${emp.fullName}');
                 },
               ),
+            ListTile(
+              leading: const Icon(Icons.close_rounded),
+              title: const Text('Cancel'),
+              onTap: () => Navigator.of(ctx).pop(),
+            ),
           ],
         ),
       ),
@@ -110,6 +118,7 @@ class _StaffScreenState extends State<StaffScreen> {
     try {
       final picked = await _picker.pickImage(
         source: source,
+        preferredCameraDevice: CameraDevice.rear,
         maxWidth: 220,
         maxHeight: 220,
         imageQuality: 65,
@@ -152,7 +161,9 @@ class _StaffScreenState extends State<StaffScreen> {
             backgroundImage: bytes != null ? MemoryImage(bytes) : null,
             child: bytes == null
                 ? Text(
-                    emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
+                    emp.fullName.isNotEmpty
+                        ? emp.fullName[0].toUpperCase()
+                        : 'S',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -245,7 +256,8 @@ class _StaffScreenState extends State<StaffScreen> {
                   : null,
               body: Column(
                 children: [
-                  _buildSearchAndFilterBar(allStaff.length, pendingDevices.length),
+                  _buildSearchAndFilterBar(
+                      allStaff.length, pendingDevices.length),
                   if (pendingDevices.isNotEmpty && _canManageStaff)
                     _buildPendingDevicesBanner(pendingDevices),
                   Expanded(
@@ -286,7 +298,8 @@ class _StaffScreenState extends State<StaffScreen> {
           TextField(
             onChanged: (val) => setState(() => _searchQuery = val.trim()),
             decoration: InputDecoration(
-              hintText: 'Search $totalCount team members by name, username, or phone...',
+              hintText:
+                  'Search $totalCount team members by name, username, or phone...',
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               isDense: true,
               border: OutlineInputBorder(
@@ -303,7 +316,9 @@ class _StaffScreenState extends State<StaffScreen> {
                 _chip('All ($totalCount)', 'all'),
                 const SizedBox(width: 6),
                 _chip(
-                  pendingCount > 0 ? 'Pending Phone ($pendingCount)' : 'Pending Phone',
+                  pendingCount > 0
+                      ? 'Pending Phone ($pendingCount)'
+                      : 'Pending Phone',
                   'pending_device',
                 ),
                 const SizedBox(width: 6),
@@ -311,7 +326,7 @@ class _StaffScreenState extends State<StaffScreen> {
                 const SizedBox(width: 6),
                 _chip('Admin & Managers', 'managers'),
                 const SizedBox(width: 6),
-                _chip('Leave / Separated', 'inactive'),
+                _chip('Leave / Relieved', 'inactive'),
               ],
             ),
           ),
@@ -373,7 +388,8 @@ class _StaffScreenState extends State<StaffScreen> {
                       await _storeService.rejectPendingDevice(emp.uid);
                       _toast('Rejected device request for ${emp.fullName}');
                     },
-                    child: const Text('Reject', style: TextStyle(color: Colors.red)),
+                    child:
+                        const Text('Reject', style: TextStyle(color: Colors.red)),
                   ),
                   FilledButton(
                     onPressed: () async {
@@ -407,6 +423,10 @@ class _StaffScreenState extends State<StaffScreen> {
     if (emp.role == 'admin') roleColor = Colors.indigo;
     if (emp.role == 'manager') roleColor = Colors.deepPurple;
 
+    String statusLabel = emp.status.toUpperCase();
+    if (emp.status == 'separated') statusLabel = 'RELIEVED';
+    if (emp.status == 'long_leave') statusLabel = 'LONG LEAVE';
+
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -439,13 +459,14 @@ class _StaffScreenState extends State<StaffScreen> {
                           if (emp.isTestAccount)
                             _badge('TEST', Colors.amber.shade900),
                           if (emp.status != 'active')
-                            _badge(emp.status.toUpperCase(), Colors.red.shade700),
+                            _badge(statusLabel, Colors.red.shade700),
                         ],
                       ),
                       const SizedBox(height: 3),
                       Text(
                         '@${emp.username} • ${emp.mobileNumber.isEmpty ? "No phone #" : emp.mobileNumber}',
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black54),
                       ),
                     ],
                   ),
@@ -461,6 +482,8 @@ class _StaffScreenState extends State<StaffScreen> {
                         _openSalaryRevisionDialog(emp);
                       } else if (action == 'unbind') {
                         _confirmUnbindDevice(emp);
+                      } else if (action == 'delete_test') {
+                        _confirmDeleteTestUser(emp);
                       }
                     },
                     itemBuilder: (ctx) => [
@@ -477,7 +500,7 @@ class _StaffScreenState extends State<StaffScreen> {
                         value: 'edit',
                         child: ListTile(
                           leading: Icon(Icons.edit_outlined),
-                          title: Text('Edit Profile, Dates & Shift'),
+                          title: Text('Edit Profile, Leave / Relieve & Shift'),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                         ),
@@ -503,6 +526,20 @@ class _StaffScreenState extends State<StaffScreen> {
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
+                      if (_isAdmin && emp.isTestAccount && emp.role != 'admin')
+                        const PopupMenuItem(
+                          value: 'delete_test',
+                          child: ListTile(
+                            leading: Icon(Icons.delete_forever_rounded,
+                                color: Colors.red),
+                            title: Text(
+                              'Delete Test User & Data',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
                     ],
                   ),
               ],
@@ -517,7 +554,24 @@ class _StaffScreenState extends State<StaffScreen> {
                   shift != null ? shift.name : 'Regular Shift',
                 ),
                 if (emp.joinDate.isNotEmpty)
-                  _infoPill(Icons.event_available_rounded, 'Joined: ${emp.joinDate}'),
+                  _infoPill(Icons.event_available_rounded,
+                      'Joined: ${emp.joinDate}'),
+                if (emp.status == 'separated' &&
+                    emp.lastWorkingDate != null &&
+                    emp.lastWorkingDate!.isNotEmpty)
+                  _infoPill(
+                    Icons.exit_to_app_rounded,
+                    'Relieved: ${emp.lastWorkingDate}',
+                    color: Colors.red.shade700,
+                  ),
+                if (emp.status == 'long_leave' &&
+                    emp.leaveStartDate != null &&
+                    emp.leaveEndDate != null)
+                  _infoPill(
+                    Icons.beach_access_rounded,
+                    'Leave: ${emp.leaveStartDate} to ${emp.leaveEndDate}',
+                    color: Colors.deepOrange.shade700,
+                  ),
                 if (emp.dateOfBirth != null && emp.dateOfBirth!.isNotEmpty)
                   _infoPill(Icons.cake_outlined, 'DOB: ${emp.dateOfBirth}'),
                 if (_isAdmin)
@@ -607,6 +661,33 @@ class _StaffScreenState extends State<StaffScreen> {
     }
   }
 
+  Future<void> _confirmDeleteTestUser(EmployeeModel emp) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Test User ${emp.fullName}?'),
+        content: const Text(
+          'This permanently deletes this test profile along with all their test attendance records and advances/bonuses.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Test User'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _storeService.deleteTestEmployee(emp);
+      _toast('Deleted test user ${emp.fullName}');
+    }
+  }
+
   void _openAddStaffSheet(List<ShiftModel> shifts) {
     final nameCtrl = TextEditingController();
     final userCtrl = TextEditingController();
@@ -658,7 +739,7 @@ class _StaffScreenState extends State<StaffScreen> {
           return Padding(
             padding: EdgeInsets.fromLTRB(
               20,
-              20,
+              16,
               20,
               MediaQuery.of(ctx).viewInsets.bottom + 20,
             ),
@@ -667,11 +748,22 @@ class _StaffScreenState extends State<StaffScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Add New Staff Member',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Add New Staff Member',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: nameCtrl,
                     textCapitalization: TextCapitalization.words,
@@ -730,13 +822,15 @@ class _StaffScreenState extends State<StaffScreen> {
                               context: ctx,
                               initialDate: joinDateObj,
                               firstDate: DateTime(2015),
-                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 60)),
                             );
                             if (picked != null) {
                               setModalState(() => joinDateObj = picked);
                             }
                           },
-                          icon: const Icon(Icons.event_available_rounded, size: 17),
+                          icon: const Icon(Icons.event_available_rounded,
+                              size: 17),
                           label: Text('Joined: ${_formatDate(joinDateObj)}'),
                         ),
                       ),
@@ -847,7 +941,8 @@ class _StaffScreenState extends State<StaffScreen> {
                           child: TextField(
                             controller: salaryCtrl,
                             keyboardType: TextInputType.number,
-                            onChanged: (_) => setModalState(() => recalcAutoOt()),
+                            onChanged: (_) =>
+                                setModalState(() => recalcAutoOt()),
                             decoration: const InputDecoration(
                               labelText: 'Monthly Salary (₹)',
                               border: OutlineInputBorder(),
@@ -877,7 +972,8 @@ class _StaffScreenState extends State<StaffScreen> {
                             otRateMode == 'auto'
                                 ? 'Auto OT = Salary ÷ ${widget.store.payrollDivisorMode == "working_days" ? 26 : 30} days ÷ shift hrs'
                                 : 'Manual custom OT hourly rate',
-                            style: const TextStyle(fontSize: 11, color: Colors.black54),
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.black54),
                           ),
                         ),
                         TextButton(
@@ -927,68 +1023,88 @@ class _StaffScreenState extends State<StaffScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Test Account'),
                     subtitle: const Text(
-                      'Flag as test user (excluded from real payroll)',
+                      'Flag as test user (excluded from real payroll & deletable anytime)',
                       style: TextStyle(fontSize: 12),
                     ),
                     value: isTestUser,
                     onChanged: (v) => setModalState(() => isTestUser = v),
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: saving
-                        ? null
-                        : () async {
-                            if (nameCtrl.text.trim().isEmpty ||
-                                userCtrl.text.trim().isEmpty ||
-                                pinCtrl.text.trim().length < 4) {
-                              _toast('Enter Full Name, Username, and 4–6 digit PIN.',
-                                  isError: true);
-                              return;
-                            }
-                            setModalState(() => saving = true);
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (nameCtrl.text.trim().isEmpty ||
+                                      userCtrl.text.trim().isEmpty ||
+                                      pinCtrl.text.trim().length < 4) {
+                                    _toast(
+                                        'Enter Full Name, Username, and 4–6 digit PIN.',
+                                        isError: true);
+                                    return;
+                                  }
+                                  setModalState(() => saving = true);
 
-                            final newEmp = EmployeeModel(
-                              uid: '',
-                              storeId: widget.store.storeId,
-                              storeCode: widget.store.storeCode,
-                              fullName: nameCtrl.text.trim(),
-                              username: userCtrl.text.trim().toLowerCase(),
-                              mobileNumber: mobileCtrl.text.trim(),
-                              dateOfBirth:
-                                  dobObj != null ? _formatDate(dobObj!) : null,
-                              role: role,
-                              isTestAccount: isTestUser,
-                              shiftId: shiftId,
-                              joinDate: _formatDate(joinDateObj),
-                              weeklyPaidOffDay: weeklyOff,
-                              monthlyBaseSalary:
-                                  double.tryParse(salaryCtrl.text) ?? 0.0,
-                              otHourlyRate:
-                                  double.tryParse(otCtrl.text) ?? 0.0,
-                              otRateMode: otRateMode,
-                              monthlyGraceMinutes:
-                                  int.tryParse(graceCtrl.text) ?? 180,
-                            );
+                                  final newEmp = EmployeeModel(
+                                    uid: '',
+                                    storeId: widget.store.storeId,
+                                    storeCode: widget.store.storeCode,
+                                    fullName: nameCtrl.text.trim(),
+                                    username:
+                                        userCtrl.text.trim().toLowerCase(),
+                                    mobileNumber: mobileCtrl.text.trim(),
+                                    dateOfBirth: dobObj != null
+                                        ? _formatDate(dobObj!)
+                                        : null,
+                                    role: role,
+                                    isTestAccount: isTestUser,
+                                    shiftId: shiftId,
+                                    joinDate: _formatDate(joinDateObj),
+                                    weeklyPaidOffDay: weeklyOff,
+                                    monthlyBaseSalary:
+                                        double.tryParse(salaryCtrl.text) ?? 0.0,
+                                    otHourlyRate:
+                                        double.tryParse(otCtrl.text) ?? 0.0,
+                                    otRateMode: otRateMode,
+                                    monthlyGraceMinutes:
+                                        int.tryParse(graceCtrl.text) ?? 180,
+                                  );
 
-                            final err = await _authService.createStaffAccount(
-                              newEmployee: newEmp,
-                              pin: pinCtrl.text.trim(),
-                              openingAdvanceAmount:
-                                  double.tryParse(openingAdvCtrl.text) ?? 0.0,
-                            );
+                                  final err =
+                                      await _authService.createStaffAccount(
+                                    newEmployee: newEmp,
+                                    pin: pinCtrl.text.trim(),
+                                    openingAdvanceAmount: double.tryParse(
+                                            openingAdvCtrl.text) ??
+                                        0.0,
+                                  );
 
-                            if (!ctx.mounted) return;
-                            setModalState(() => saving = false);
+                                  if (!ctx.mounted) return;
+                                  setModalState(() => saving = false);
 
-                            if (err != null) {
-                              _toast(err, isError: true);
-                            } else {
-                              Navigator.of(ctx).pop();
-                              _toast('${newEmp.fullName} added to team!');
-                            }
-                          },
-                    icon: const Icon(Icons.check_rounded),
-                    label: Text(saving ? 'Creating Account...' : 'Create Staff Account'),
+                                  if (err != null) {
+                                    _toast(err, isError: true);
+                                  } else {
+                                    Navigator.of(ctx).pop();
+                                    _toast('${newEmp.fullName} added to team!');
+                                  }
+                                },
+                          icon: const Icon(Icons.check_rounded),
+                          label: Text(
+                              saving ? 'Creating...' : 'Create Staff Account'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1016,6 +1132,17 @@ class _StaffScreenState extends State<StaffScreen> {
         DateTime.tryParse(emp.joinDate) ?? DateTime.now();
     DateTime? dobObj =
         emp.dateOfBirth != null ? DateTime.tryParse(emp.dateOfBirth!) : null;
+    DateTime lastWorkDateObj = emp.lastWorkingDate != null
+        ? (DateTime.tryParse(emp.lastWorkingDate!) ?? DateTime.now())
+        : DateTime.now();
+    DateTime leaveStartObj = emp.leaveStartDate != null
+        ? (DateTime.tryParse(emp.leaveStartDate!) ?? DateTime.now())
+        : DateTime.now();
+    DateTime leaveEndObj = emp.leaveEndDate != null
+        ? (DateTime.tryParse(emp.leaveEndDate!) ??
+            DateTime.now().add(const Duration(days: 60)))
+        : DateTime.now().add(const Duration(days: 60));
+
     String shiftId = shifts.any((s) => s.shiftId == emp.shiftId)
         ? emp.shiftId
         : (shifts.isNotEmpty ? shifts.first.shiftId : 'default');
@@ -1042,7 +1169,7 @@ class _StaffScreenState extends State<StaffScreen> {
         builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.fromLTRB(
             20,
-            20,
+            16,
             20,
             MediaQuery.of(ctx).viewInsets.bottom + 20,
           ),
@@ -1051,11 +1178,22 @@ class _StaffScreenState extends State<StaffScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Edit ${emp.fullName}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Edit ${emp.fullName}',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 TextField(
                   controller: nameCtrl,
                   decoration: const InputDecoration(
@@ -1082,13 +1220,15 @@ class _StaffScreenState extends State<StaffScreen> {
                             context: ctx,
                             initialDate: joinDateObj,
                             firstDate: DateTime(2015),
-                            lastDate: DateTime.now().add(const Duration(days: 60)),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 60)),
                           );
                           if (picked != null) {
                             setModalState(() => joinDateObj = picked);
                           }
                         },
-                        icon: const Icon(Icons.event_available_rounded, size: 17),
+                        icon:
+                            const Icon(Icons.event_available_rounded, size: 17),
                         label: Text('Joined: ${_formatDate(joinDateObj)}'),
                       ),
                     ),
@@ -1128,8 +1268,10 @@ class _StaffScreenState extends State<StaffScreen> {
                             border: OutlineInputBorder(),
                           ),
                           items: const [
-                            DropdownMenuItem(value: 'employee', child: Text('Staff')),
-                            DropdownMenuItem(value: 'manager', child: Text('Manager')),
+                            DropdownMenuItem(
+                                value: 'employee', child: Text('Staff')),
+                            DropdownMenuItem(
+                                value: 'manager', child: Text('Manager')),
                           ],
                           onChanged: (v) {
                             if (v != null) setModalState(() => role = v);
@@ -1146,11 +1288,14 @@ class _StaffScreenState extends State<StaffScreen> {
                           border: OutlineInputBorder(),
                         ),
                         items: const [
-                          DropdownMenuItem(value: 'active', child: Text('Active')),
                           DropdownMenuItem(
-                              value: 'long_leave', child: Text('Long Leave')),
+                              value: 'active', child: Text('Active')),
                           DropdownMenuItem(
-                              value: 'separated', child: Text('Separated')),
+                              value: 'long_leave',
+                              child: Text('Long Leave (2–3 Mos)')),
+                          DropdownMenuItem(
+                              value: 'separated',
+                              child: Text('Relieved / Left Job')),
                         ],
                         onChanged: (v) {
                           if (v != null) setModalState(() => status = v);
@@ -1159,6 +1304,69 @@ class _StaffScreenState extends State<StaffScreen> {
                     ),
                   ],
                 ),
+                if (status == 'separated') ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: lastWorkDateObj,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime.now().add(const Duration(days: 60)),
+                      );
+                      if (picked != null) {
+                        setModalState(() => lastWorkDateObj = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.exit_to_app_rounded,
+                        size: 17, color: Colors.red),
+                    label: Text(
+                        'Last Working / Relieving Date: ${_formatDate(lastWorkDateObj)}'),
+                  ),
+                ],
+                if (status == 'long_leave') ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: leaveStartObj,
+                              firstDate: DateTime(2024),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 365)),
+                            );
+                            if (picked != null) {
+                              setModalState(() => leaveStartObj = picked);
+                            }
+                          },
+                          child: Text(
+                              'Leave From: ${_formatDate(leaveStartObj)}'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: leaveEndObj,
+                              firstDate: leaveStartObj,
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 365)),
+                            );
+                            if (picked != null) {
+                              setModalState(() => leaveEndObj = picked);
+                            }
+                          },
+                          child: Text('Leave To: ${_formatDate(leaveEndObj)}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -1256,65 +1464,92 @@ class _StaffScreenState extends State<StaffScreen> {
                     ],
                   ),
                 ],
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Test Account'),
-                  subtitle: const Text(
-                    'Flag as test user (excluded from real payroll)',
-                    style: TextStyle(fontSize: 12),
+                if (_isAdmin && emp.uid != widget.currentUser.uid)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Test Account'),
+                    subtitle: const Text(
+                      'Flag as test user (excluded from real payroll & deletable)',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    value: isTestUser,
+                    onChanged: (v) => setModalState(() => isTestUser = v),
                   ),
-                  value: isTestUser,
-                  onChanged: (v) => setModalState(() => isTestUser = v),
-                ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setModalState(() => saving = true);
-                          final updated = EmployeeModel(
-                            uid: emp.uid,
-                            storeId: emp.storeId,
-                            storeCode: emp.storeCode,
-                            fullName: nameCtrl.text.trim().isEmpty
-                                ? emp.fullName
-                                : nameCtrl.text.trim(),
-                            username: emp.username,
-                            mobileNumber: mobileCtrl.text.trim(),
-                            dateOfBirth:
-                                dobObj != null ? _formatDate(dobObj!) : null,
-                            photoBase64: emp.photoBase64,
-                            role: role,
-                            isTestAccount: isTestUser,
-                            shiftId: shiftId,
-                            joinDate: _formatDate(joinDateObj),
-                            weeklyPaidOffDay: weeklyOff,
-                            monthlyBaseSalary: emp.monthlyBaseSalary,
-                            payrollDivisorOverride: emp.payrollDivisorOverride,
-                            otHourlyRate:
-                                double.tryParse(otCtrl.text) ?? emp.otHourlyRate,
-                            otRateMode: otRateMode,
-                            extraPayDayMultiplier: emp.extraPayDayMultiplier,
-                            monthlyGraceMinutes:
-                                int.tryParse(graceCtrl.text) ?? emp.monthlyGraceMinutes,
-                            punchMode: emp.punchMode,
-                            boundDeviceId: emp.boundDeviceId,
-                            boundDeviceLabel: emp.boundDeviceLabel,
-                            pendingDeviceId: emp.pendingDeviceId,
-                            pendingDeviceLabel: emp.pendingDeviceLabel,
-                            status: status,
-                            leaveStartDate: emp.leaveStartDate,
-                            leaveEndDate: emp.leaveEndDate,
-                            lastWorkingDate: emp.lastWorkingDate,
-                            compOffBalance: emp.compOffBalance,
-                            salaryHistory: emp.salaryHistory,
-                          );
-                          await _storeService.updateEmployeeProfile(updated);
-                          if (!ctx.mounted) return;
-                          Navigator.of(ctx).pop();
-                          _toast('Saved changes for ${updated.fullName}');
-                        },
-                  child: Text(saving ? 'Saving...' : 'Save Changes'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                setModalState(() => saving = true);
+                                final updated = EmployeeModel(
+                                  uid: emp.uid,
+                                  storeId: emp.storeId,
+                                  storeCode: emp.storeCode,
+                                  fullName: nameCtrl.text.trim().isEmpty
+                                      ? emp.fullName
+                                      : nameCtrl.text.trim(),
+                                  username: emp.username,
+                                  mobileNumber: mobileCtrl.text.trim(),
+                                  dateOfBirth: dobObj != null
+                                      ? _formatDate(dobObj!)
+                                      : null,
+                                  photoBase64: emp.photoBase64,
+                                  role: role,
+                                  isTestAccount: isTestUser,
+                                  shiftId: shiftId,
+                                  joinDate: _formatDate(joinDateObj),
+                                  weeklyPaidOffDay: weeklyOff,
+                                  monthlyBaseSalary: emp.monthlyBaseSalary,
+                                  payrollDivisorOverride:
+                                      emp.payrollDivisorOverride,
+                                  otHourlyRate:
+                                      double.tryParse(otCtrl.text) ??
+                                          emp.otHourlyRate,
+                                  otRateMode: otRateMode,
+                                  extraPayDayMultiplier:
+                                      emp.extraPayDayMultiplier,
+                                  monthlyGraceMinutes:
+                                      int.tryParse(graceCtrl.text) ??
+                                          emp.monthlyGraceMinutes,
+                                  punchMode: emp.punchMode,
+                                  boundDeviceId: emp.boundDeviceId,
+                                  boundDeviceLabel: emp.boundDeviceLabel,
+                                  pendingDeviceId: emp.pendingDeviceId,
+                                  pendingDeviceLabel: emp.pendingDeviceLabel,
+                                  status: status,
+                                  leaveStartDate: status == 'long_leave'
+                                      ? _formatDate(leaveStartObj)
+                                      : null,
+                                  leaveEndDate: status == 'long_leave'
+                                      ? _formatDate(leaveEndObj)
+                                      : null,
+                                  lastWorkingDate: status == 'separated'
+                                      ? _formatDate(lastWorkDateObj)
+                                      : null,
+                                  compOffBalance: emp.compOffBalance,
+                                  salaryHistory: emp.salaryHistory,
+                                );
+                                await _storeService
+                                    .updateEmployeeProfile(updated);
+                                if (!ctx.mounted) return;
+                                Navigator.of(ctx).pop();
+                                _toast('Saved changes for ${updated.fullName}');
+                              },
+                        child: Text(saving ? 'Saving...' : 'Save Changes'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
