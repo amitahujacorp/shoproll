@@ -8,10 +8,11 @@ import 'models/store_model.dart';
 import 'screens/auth_screen.dart';
 import 'screens/staff_screen.dart';
 import 'screens/store_settings_screen.dart';
+import 'screens/today_floor_screen.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.3.0';
+const String kAppVersion = 'v0.4.0';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -266,6 +267,16 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.4.0 — GPS Geofenced Punch-In/Out & Live Floor',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Geofenced Punch-In & Punch-Out with late/OT calculation'),
+              Text('• Today\'s Live Floor board with date switcher & filters'),
+              Text('• Admin/Manager manual punch & status override'),
+              Text('• Staff photos, DOB, joining date & auto OT rate sync'),
+              SizedBox(height: 12),
+              Text(
                 'v0.3.0 — Staff Directory, Device Binding & Store Settings',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
@@ -273,14 +284,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               Text('• Add/Edit staff, roles, shifts, and salary increments'),
               Text('• Approve or unbind staff mobile devices'),
               Text('• One-tap Store GPS capture & geofence radius setup'),
-              SizedBox(height: 12),
-              Text(
-                'v0.2.0 — Store Setup, Auth & Device Binding',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Multi-tenant Store registration with Master Setup Key'),
-              Text('• Store Code + Username + PIN login'),
             ],
           ),
         ),
@@ -306,7 +309,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
         final store = storeSnap.data ?? widget.initialStore;
 
         final pages = <Widget>[
-          _buildHomePlaceholder(store),
+          TodayFloorScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
             StaffScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
@@ -329,7 +332,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       fontSize: 17, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'Code: ${store.storeCode} • ${widget.employee.fullName} (${widget.employee.role.toUpperCase()})',
+                  'Code: ${store.storeCode} • ${widget.employee.fullName} (${widget.employee.role.toUpperCase()}) • $kAppVersion',
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               ],
@@ -373,51 +376,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               : null,
         );
       },
-    );
-  }
-
-  Widget _buildHomePlaceholder(StoreModel store) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(
-            elevation: 2,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.storefront_rounded,
-                    size: 50,
-                    color: Color(0xFF0F766E),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    store.storeName,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Geofence: ${store.latitude.toStringAsFixed(4)}, ${store.longitude.toStringAsFixed(4)} (${store.geofenceRadiusMeters.toStringAsFixed(0)}m)',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Use the Staff tab below to add your Wear Well team and approve their phones, and Store & Shifts to capture Wear Well\'s exact GPS location.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
