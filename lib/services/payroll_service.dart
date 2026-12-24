@@ -466,7 +466,6 @@ class PayrollService {
       earnedBasePay =
           double.parse((totalHourlyBaseHours * hourlyBaseRate).toStringAsFixed(0));
     } else {
-      // Monthly Fixed Mode with Unified Shortfall Pool (Late + Early Out - Monthly Grace)
       earnedBasePay =
           double.parse((payableDays * perDayRate).toStringAsFixed(0));
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
@@ -496,6 +495,13 @@ class PayrollService {
         advanceTotal += t.amount;
       } else if (t.type == 'deduction') {
         deductionTotal += t.amount;
+      } else if (t.type == 'adjustment') {
+        // Positive adjustment adds to earnings; negative adjustment deducts
+        if (t.amount >= 0) {
+          bonusTotal += t.amount;
+        } else {
+          deductionTotal += t.amount.abs();
+        }
       }
     }
 
@@ -627,8 +633,8 @@ class PayrollService {
                   'Shortfall',
                   'Base Earned',
                   'OT + Off',
-                  'Bonus',
-                  'Shortfall/Ded',
+                  'Bonus/Adj+',
+                  'Ded/Adj-',
                   'Advance',
                   'Net Payable',
                 ],
@@ -695,7 +701,7 @@ class PayrollService {
   }) async {
     final buf = StringBuffer();
     buf.writeln(
-      'Staff Name,Username,Role,Mode,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Chargeable Shortfall Mins,OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus,Shortfall Penalty,Other Deductions,Advances,Net Payable',
+      'Staff Name,Username,Role,Mode,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Chargeable Shortfall Mins,OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus & Positive Adj,Shortfall Penalty,Deductions & Negative Adj,Advances,Net Payable',
     );
     for (final s in slips) {
       final safeName = '"${s.employeeName.replaceAll('"', '""')}"';
@@ -868,9 +874,9 @@ class PayrollService {
                     slip.shortfallPenalty.toStringAsFixed(0),
                   ],
                   [
-                    'Overtime + Bonuses',
+                    'Overtime + Bonus / Adj+',
                     (slip.overtimePay + slip.bonusTotal).toStringAsFixed(0),
-                    'Other Deductions',
+                    'Other Ded / Adj-',
                     slip.deductionTotal.toStringAsFixed(0),
                   ],
                   [
@@ -914,7 +920,7 @@ class PayrollService {
               if (empTransactions.isNotEmpty) ...[
                 pw.SizedBox(height: 14),
                 pw.Text(
-                  'Advance / Bonus Itemized Ledger',
+                  'Advances, Bonuses & Adjustments Ledger',
                   style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11),
                 ),
                 pw.SizedBox(height: 4),
@@ -924,10 +930,12 @@ class PayrollService {
                   headers: const ['Date', 'Type', 'Remarks', 'Amount (Rs.)'],
                   data: empTransactions
                       .map((t) => [
-                            t.date,
+                            AttendanceService.formatDateKeyWithDay(t.date),
                             t.type.toUpperCase(),
                             t.remarks.isEmpty ? '-' : t.remarks,
-                            t.amount.toStringAsFixed(0),
+                            t.amount >= 0
+                                ? '+${t.amount.toStringAsFixed(0)}'
+                                : t.amount.toStringAsFixed(0),
                           ])
                       .toList(),
                 ),
