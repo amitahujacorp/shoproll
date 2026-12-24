@@ -274,7 +274,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                initialValue: _divisorMode,
+                value: _divisorMode,
                 decoration: const InputDecoration(
                   labelText: 'Daily Salary Divisor Formula',
                   border: OutlineInputBorder(),
@@ -301,7 +301,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<int>(
-                initialValue: _defaultWeeklyOff,
+                value: _defaultWeeklyOff,
                 decoration: const InputDecoration(
                   labelText: 'Default Weekly Paid Off Day',
                   border: OutlineInputBorder(),
@@ -558,7 +558,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     ),
                   ),
                 ),
-                ?trailing,
+                if (trailing != null) trailing,
               ],
             ),
             const Divider(height: 20),
