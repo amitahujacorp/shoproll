@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -37,7 +38,7 @@ class AuthService {
       return existing;
     }
     final rand = Random.secure();
-    final chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
     final code =
         List.generate(24, (_) => chars[rand.nextInt(chars.length)]).join();
     final generated = 'dev_$code';
@@ -72,7 +73,7 @@ class AuthService {
     await _auth.signInAnonymously();
   }
 
-  Future<QueryDocumentSnapshot>?> _findUserCaseInsensitive(
+  Future<MapEntry<String, Map<String, dynamic>>?> _findUserCaseInsensitive(
     String cleanCode,
     String cleanUser,
   ) async {
@@ -82,7 +83,10 @@ class AuthService {
         .where('username', isEqualTo: cleanUser)
         .limit(1)
         .get();
-    if (exactSnap.docs.isNotEmpty) return exactSnap.docs.first;
+    if (exactSnap.docs.isNotEmpty) {
+      final doc = exactSnap.docs.first;
+      return MapEntry(doc.id, doc.data());
+    }
 
     // Fallback for any legacy mixed-case usernames stored in Firestore
     final storeUsersSnap = await _db
@@ -90,10 +94,11 @@ class AuthService {
         .where('storeCode', isEqualTo: cleanCode)
         .get();
     for (final doc in storeUsersSnap.docs) {
+      final data = doc.data();
       final storedUser =
-          (doc.data()['username'] ?? '').toString().trim().toLowerCase();
+          (data['username'] ?? '').toString().trim().toLowerCase();
       if (storedUser == cleanUser) {
-        return doc;
+        return MapEntry(doc.id, data);
       }
     }
     return null;
@@ -241,9 +246,9 @@ class AuthService {
         );
       }
 
-      final doc = await _findUserCaseInsensitive(cleanCode, cleanUser);
+      final entry = await _findUserCaseInsensitive(cleanCode, cleanUser);
 
-      if (doc == null) {
+      if (entry == null) {
         return AuthResult(
           success: false,
           message:
@@ -251,7 +256,7 @@ class AuthService {
         );
       }
 
-      final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      final emp = EmployeeModel.fromMap(entry.key, entry.value);
       final savedSecret = (emp.customAuthSecret ?? '').trim();
 
       if (savedSecret != cleanPin) {
@@ -350,9 +355,9 @@ class AuthService {
         );
       }
 
-      final doc = await _findUserCaseInsensitive(cleanCode, cleanUser);
+      final entry = await _findUserCaseInsensitive(cleanCode, cleanUser);
 
-      if (doc == null) {
+      if (entry == null) {
         return AuthResult(
           success: false,
           message:
@@ -360,7 +365,7 @@ class AuthService {
         );
       }
 
-      final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      final emp = EmployeeModel.fromMap(entry.key, entry.value);
       if (emp.role != 'admin') {
         return const AuthResult(
           success: false,
