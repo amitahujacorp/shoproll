@@ -16,7 +16,7 @@ import 'services/attendance_service.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.3';
+const String kAppVersion = 'v0.5.4';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -294,6 +294,80 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     );
   }
 
+  void _showHelpGuide(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.help_outline_rounded, color: Color(0xFF0B5E58)),
+            SizedBox(width: 8),
+            Expanded(child: Text('ShopRoll Quick-Start Guide')),
+          ],
+        ),
+        content: const SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '1. Staff Daily Punch-In & Out (Today Tab)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4),
+              Text(
+                  '• Tap "Punch In Now" inside the store GPS radius (works offline and syncs automatically when mobile data returns).'),
+              Text(
+                  '• Use "Start Break" / "End Break" during lunch; break time is subtracted from net hours.'),
+              Text(
+                  '• Tap "Punch Out" when leaving. Extra time past shift + buffer queues for Overtime approval.'),
+              SizedBox(height: 12),
+              Text(
+                '2. Floor Management & Shop Timing (Admin / Manager)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4),
+              Text(
+                  '• Tap the edit icon on any staff row to fix a missing punch-out or mark Paid Off / Leave / Absent.'),
+              Text(
+                  '• Tap "Timing" on the date bar to record late store opening, early/late closing, or a paid holiday.'),
+              Text(
+                  '• Check the top-bar Bell icon to adjust & approve Overtime or approve new staff phones.'),
+              SizedBox(height: 12),
+              Text(
+                '3. Monthly Payroll, Round-Off & Reports (Payroll Tab)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4),
+              Text(
+                  '• Late arrival + early departure minutes combine against Monthly Grace and deduct at the exact hourly rate.'),
+              Text(
+                  '• Tap "Advance / Adjust" to log cash advances, bonuses, or 1-tap payroll round-offs with remarks.'),
+              Text(
+                  '• Use "Lock Month" to freeze finalized numbers, "Register PDF" for a full team sheet, or "CSV" for Excel/Sheets.'),
+              SizedBox(height: 12),
+              Text(
+                '4. Staff PIN Resets & Backups (Staff / Store Tabs)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4),
+              Text(
+                  '• In Staff, tap the three-dot menu on any person to reset a forgotten PIN or unbind an old phone.'),
+              Text(
+                  '• In Store & Shifts, download a full .JSON backup anytime for Google Drive safekeeping.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Got It'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showVersionLog(BuildContext context) {
     showDialog<void>(
       context: context,
@@ -305,14 +379,27 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.4 — Native CSV/JSON Downloads & In-App Quick-Start Guide',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text(
+                  '• Fixed CSV payroll export & JSON backup downloads for Excel / Google Sheets'),
+              Text('• Added built-in Quick-Start Help Guide (?) in top bar'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.3 — Notification Bell, Adjustable OT Approval, 24h Clock & Round-Off',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
-              Text('• Top-bar Notification Bell with live badge for OT, Devices, Missing Out & Birthdays'),
-              Text('• Adjustable Overtime Approval dialog (-15m/+15m + live Rs. preview)'),
-              Text('• Weekday names (Thu, 2026-12-24) & full 24-hour clock (HH:mm)'),
-              Text('• Past-date unclosed punches show MISSING OUT instead of ON FLOOR'),
+              Text(
+                  '• Top-bar Notification Bell with live badge for OT, Devices, Missing Out & Birthdays'),
+              Text(
+                  '• Adjustable Overtime Approval dialog (-15m/+15m + live Rs. preview)'),
+              Text(
+                  '• Weekday names (Thu, 2026-12-24) & full 24-hour clock (HH:mm)'),
+              Text(
+                  '• Past-date unclosed punches show MISSING OUT instead of ON FLOOR'),
               Text('• Final Payroll Adjustment & 1-tap Round-Off with remarks'),
               SizedBox(height: 12),
               Text(
@@ -321,17 +408,10 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               ),
               SizedBox(height: 6),
               Text('• Offline Punch-In/Out & Break queue with auto-sync'),
-              Text('• Unified Shortfall Pool (Late + Early Out - Monthly Grace)'),
-              Text('• Admin PIN reset & Master Key Admin recovery'),
-              Text('• Master Monthly PDF Register, CSV export & JSON Backup'),
-              SizedBox(height: 12),
               Text(
-                'v0.5.1 — Shop Timing Controls, Staff Lifecycle & Go-Live Reset',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Combined late-open & early/late-close overrides'),
-              Text('• Relieved/left date, 2–3 month long leave & test user deletion'),
+                  '• Unified Shortfall Pool (Late + Early Out - Monthly Grace)'),
+              Text('• Admin PIN reset & Master Key Admin recovery'),
+              Text('• Master Monthly PDF Register & JSON Backup'),
             ],
           ),
         ),
@@ -886,6 +966,11 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                                     Icons.notifications_none_rounded),
                               ),
                             ),
+                          IconButton(
+                            tooltip: 'Quick-Start Help Guide',
+                            icon: const Icon(Icons.help_outline_rounded),
+                            onPressed: () => _showHelpGuide(context),
+                          ),
                           IconButton(
                             tooltip: 'Version Log ($kAppVersion)',
                             icon: const Icon(Icons.info_outline_rounded),
