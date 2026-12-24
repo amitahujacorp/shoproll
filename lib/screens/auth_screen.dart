@@ -188,21 +188,22 @@ class _AuthScreenState extends State<AuthScreen> {
                       if (!ctx.mounted) return;
                       setDialogState(() => saving = false);
 
-                      if (err != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                     if (err != null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
                             content: Text(err),
                             backgroundColor: Colors.red.shade700,
                           ),
                         );
                       } else {
+                        final messenger = ScaffoldMessenger.of(ctx);
                         Navigator.of(ctx).pop();
                         _loginStoreCodeCtrl.text =
                             codeCtrl.text.trim().toUpperCase();
                         _loginUsernameCtrl.text =
                             userCtrl.text.trim().toLowerCase();
                         _loginPinCtrl.text = newPinCtrl.text.trim();
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: const Text(
                                 'Admin PIN updated! Tap Sign In now.'),
