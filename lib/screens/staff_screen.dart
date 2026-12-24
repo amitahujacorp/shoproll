@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
@@ -23,6 +25,7 @@ class StaffScreen extends StatefulWidget {
 class _StaffScreenState extends State<StaffScreen> {
   final StoreService _storeService = StoreService();
   final AuthService _authService = AuthService();
+  final ImagePicker _picker = ImagePicker();
 
   String _searchQuery = '';
   String _filterChip = 'all';
@@ -39,6 +42,144 @@ class _StaffScreenState extends State<StaffScreen> {
         content: Text(msg),
         backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
         behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  String _formatDate(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  double _computeAutoOtRate({
+    required double monthlySalary,
+    required ShiftModel? shift,
+  }) {
+    if (monthlySalary <= 0) return 0.0;
+    final divisor = widget.store.payrollDivisorMode == 'working_days' ? 26.0 : 30.0;
+    double shiftHours = 11.0;
+    if (shift != null) {
+      final startMins = shift.startHour * 60 + shift.startMinute;
+      int endMins = shift.endHour * 60 + shift.endMinute;
+      if (endMins <= startMins) endMins += 24 * 60;
+      final diffHours = (endMins - startMins) / 60.0;
+      if (diffHours > 0) shiftHours = diffHours;
+    }
+    final raw = monthlySalary / divisor / shiftHours;
+    return double.parse(raw.toStringAsFixed(1));
+  }
+
+  Future<void> _captureOrPickPhoto(EmployeeModel emp) async {
+    if (!_canManageStaff && emp.uid != widget.currentUser.uid) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_rounded),
+              title: const Text('Take Photo with Camera'),
+              onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: const Text('Choose from Gallery / Files'),
+              onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+            ),
+            if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                title: const Text('Remove Photo', style: TextStyle(color: Colors.red)),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  await _storeService.updateEmployeePhoto(emp.uid, null);
+                  _toast('Removed photo for ${emp.fullName}');
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (source == null) return;
+
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 220,
+        maxHeight: 220,
+        imageQuality: 65,
+      );
+      if (picked == null) return;
+
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 250000) {
+        _toast('Image too large after compression. Try a smaller photo.',
+            isError: true);
+        return;
+      }
+
+      final b64 = base64Encode(bytes);
+      await _storeService.updateEmployeePhoto(emp.uid, b64);
+      _toast('Updated photo for ${emp.fullName}!');
+    } catch (e) {
+      _toast('Could not capture photo: $e', isError: true);
+    }
+  }
+
+  Widget _buildAvatar(EmployeeModel emp, Color roleColor) {
+    Uint8List? bytes;
+    if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty) {
+      try {
+        bytes = base64Decode(emp.photoBase64!);
+      } catch (_) {
+        bytes = null;
+      }
+    }
+
+    return InkWell(
+      onTap: () => _captureOrPickPhoto(emp),
+      borderRadius: BorderRadius.circular(28),
+      child: Stack(
+        children: [
+          CircleAvatar(
+            radius: 24,
+            backgroundColor: roleColor.withValues(alpha: 0.12),
+            backgroundImage: bytes != null ? MemoryImage(bytes) : null,
+            child: bytes == null
+                ? Text(
+                    emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: roleColor,
+                    ),
+                  )
+                : null,
+          ),
+          if (_canManageStaff || emp.uid == widget.currentUser.uid)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: Colors.teal.shade700,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: const Icon(
+                  Icons.camera_alt_rounded,
+                  size: 10,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -276,71 +417,32 @@ class _StaffScreenState extends State<StaffScreen> {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: roleColor.withValues(alpha: 0.12),
-                  child: Text(
-                    emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: roleColor,
-                    ),
-                  ),
-                ),
+                _buildAvatar(emp, roleColor),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
-                            child: Text(
-                              emp.fullName,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
+                          Text(
+                            emp.fullName,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: roleColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              emp.role.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: roleColor,
-                              ),
-                            ),
-                          ),
-                          if (emp.status != 'active') ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.red.shade50,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                emp.status.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.red.shade700,
-                                ),
-                              ),
-                            ),
-                          ],
+                          _badge(emp.role.toUpperCase(), roleColor),
+                          if (emp.isTestAccount)
+                            _badge('TEST', Colors.amber.shade900),
+                          if (emp.status != 'active')
+                            _badge(emp.status.toUpperCase(), Colors.red.shade700),
                         ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         '@${emp.username} • ${emp.mobileNumber.isEmpty ? "No phone #" : emp.mobileNumber}',
                         style: const TextStyle(fontSize: 12, color: Colors.black54),
@@ -351,7 +453,9 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (_canManageStaff)
                   PopupMenuButton<String>(
                     onSelected: (action) {
-                      if (action == 'edit') {
+                      if (action == 'photo') {
+                        _captureOrPickPhoto(emp);
+                      } else if (action == 'edit') {
                         _openEditStaffSheet(emp, allShifts);
                       } else if (action == 'revision') {
                         _openSalaryRevisionDialog(emp);
@@ -361,10 +465,19 @@ class _StaffScreenState extends State<StaffScreen> {
                     },
                     itemBuilder: (ctx) => [
                       const PopupMenuItem(
+                        value: 'photo',
+                        child: ListTile(
+                          leading: Icon(Icons.camera_alt_outlined),
+                          title: Text('Capture / Update Photo'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      const PopupMenuItem(
                         value: 'edit',
                         child: ListTile(
                           leading: Icon(Icons.edit_outlined),
-                          title: Text('Edit Profile & Shift'),
+                          title: Text('Edit Profile, Dates & Shift'),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                         ),
@@ -403,10 +516,14 @@ class _StaffScreenState extends State<StaffScreen> {
                   Icons.schedule_rounded,
                   shift != null ? shift.name : 'Regular Shift',
                 ),
+                if (emp.joinDate.isNotEmpty)
+                  _infoPill(Icons.event_available_rounded, 'Joined: ${emp.joinDate}'),
+                if (emp.dateOfBirth != null && emp.dateOfBirth!.isNotEmpty)
+                  _infoPill(Icons.cake_outlined, 'DOB: ${emp.dateOfBirth}'),
                 if (_isAdmin)
                   _infoPill(
                     Icons.payments_outlined,
-                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo • OT ₹${emp.otHourlyRate.toStringAsFixed(0)}/hr',
+                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr (${emp.otRateMode})',
                   ),
                 _infoPill(
                   hasBoundDevice
@@ -430,6 +547,24 @@ class _StaffScreenState extends State<StaffScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: color,
         ),
       ),
     );
@@ -478,18 +613,41 @@ class _StaffScreenState extends State<StaffScreen> {
     final mobileCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
     final salaryCtrl = TextEditingController(text: '12000');
-    final otCtrl = TextEditingController(text: '60');
+
+    final defaultShift = shifts.isNotEmpty ? shifts.first : null;
+    final initialAutoOt = _computeAutoOtRate(
+      monthlySalary: 12000,
+      shift: defaultShift,
+    );
+    final otCtrl =
+        TextEditingController(text: initialAutoOt.toStringAsFixed(1));
     final graceCtrl = TextEditingController(
       text: widget.store.defaultMonthlyGraceMinutes.toString(),
     );
     final openingAdvCtrl = TextEditingController(text: '0');
-    final openingAdvNoteCtrl = TextEditingController();
 
     String role = 'employee';
-    String shiftId = shifts.isNotEmpty ? shifts.first.shiftId : 'default';
+    String shiftId = defaultShift?.shiftId ?? 'default';
     int weeklyOff = widget.store.defaultWeeklyPaidOffDay;
-    String joinDate = DateTime.now().toIso8601String().split('T').first;
+    DateTime joinDateObj = DateTime.now();
+    DateTime? dobObj;
+    bool isTestUser = false;
+    String otRateMode = 'auto';
     bool saving = false;
+
+    void recalcAutoOt() {
+      if (otRateMode != 'auto') return;
+      final sal = double.tryParse(salaryCtrl.text) ?? 0.0;
+      ShiftModel? matchedShift;
+      for (final s in shifts) {
+        if (s.shiftId == shiftId) matchedShift = s;
+      }
+      final rate = _computeAutoOtRate(
+        monthlySalary: sal,
+        shift: matchedShift ?? defaultShift,
+      );
+      otCtrl.text = rate.toStringAsFixed(1);
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -566,6 +724,50 @@ class _StaffScreenState extends State<StaffScreen> {
                   Row(
                     children: [
                       Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: joinDateObj,
+                              firstDate: DateTime(2015),
+                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                            );
+                            if (picked != null) {
+                              setModalState(() => joinDateObj = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.event_available_rounded, size: 17),
+                          label: Text('Joined: ${_formatDate(joinDateObj)}'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: dobObj ?? DateTime(1998, 1, 1),
+                              firstDate: DateTime(1955),
+                              lastDate: DateTime.now(),
+                            );
+                            if (picked != null) {
+                              setModalState(() => dobObj = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.cake_outlined, size: 17),
+                          label: Text(
+                            dobObj == null
+                                ? 'DOB (Optional)'
+                                : 'DOB: ${_formatDate(dobObj!)}',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
                         child: DropdownButtonFormField<String>(
                           value: role,
                           decoration: const InputDecoration(
@@ -628,7 +830,12 @@ class _StaffScreenState extends State<StaffScreen> {
                               ))
                           .toList(),
                       onChanged: (v) {
-                        if (v != null) setModalState(() => shiftId = v);
+                        if (v != null) {
+                          setModalState(() {
+                            shiftId = v;
+                            recalcAutoOt();
+                          });
+                        }
                       },
                     ),
                   ],
@@ -640,6 +847,7 @@ class _StaffScreenState extends State<StaffScreen> {
                           child: TextField(
                             controller: salaryCtrl,
                             keyboardType: TextInputType.number,
+                            onChanged: (_) => setModalState(() => recalcAutoOt()),
                             decoration: const InputDecoration(
                               labelText: 'Monthly Salary (₹)',
                               border: OutlineInputBorder(),
@@ -650,16 +858,45 @@ class _StaffScreenState extends State<StaffScreen> {
                         Expanded(
                           child: TextField(
                             controller: otCtrl,
+                            enabled: otRateMode == 'manual',
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'OT Rate (₹/hr)',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: otRateMode == 'auto'
+                                  ? 'Auto OT (₹/hr)'
+                                  : 'Manual OT (₹/hr)',
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            otRateMode == 'auto'
+                                ? 'Auto OT = Salary ÷ ${widget.store.payrollDivisorMode == "working_days" ? 26 : 30} days ÷ shift hrs'
+                                : 'Manual custom OT hourly rate',
+                            style: const TextStyle(fontSize: 11, color: Colors.black54),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setModalState(() {
+                              otRateMode =
+                                  otRateMode == 'auto' ? 'manual' : 'auto';
+                              if (otRateMode == 'auto') recalcAutoOt();
+                            });
+                          },
+                          child: Text(
+                            otRateMode == 'auto'
+                                ? 'Override Manually'
+                                : 'Use Auto Rate',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
                     Row(
                       children: [
                         Expanded(
@@ -686,7 +923,17 @@ class _StaffScreenState extends State<StaffScreen> {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Test Account'),
+                    subtitle: const Text(
+                      'Flag as test user (excluded from real payroll)',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    value: isTestUser,
+                    onChanged: (v) => setModalState(() => isTestUser = v),
+                  ),
+                  const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: saving
                         ? null
@@ -707,14 +954,18 @@ class _StaffScreenState extends State<StaffScreen> {
                               fullName: nameCtrl.text.trim(),
                               username: userCtrl.text.trim().toLowerCase(),
                               mobileNumber: mobileCtrl.text.trim(),
+                              dateOfBirth:
+                                  dobObj != null ? _formatDate(dobObj!) : null,
                               role: role,
+                              isTestAccount: isTestUser,
                               shiftId: shiftId,
-                              joinDate: joinDate,
+                              joinDate: _formatDate(joinDateObj),
                               weeklyPaidOffDay: weeklyOff,
                               monthlyBaseSalary:
                                   double.tryParse(salaryCtrl.text) ?? 0.0,
                               otHourlyRate:
                                   double.tryParse(otCtrl.text) ?? 0.0,
+                              otRateMode: otRateMode,
                               monthlyGraceMinutes:
                                   int.tryParse(graceCtrl.text) ?? 180,
                             );
@@ -724,7 +975,6 @@ class _StaffScreenState extends State<StaffScreen> {
                               pin: pinCtrl.text.trim(),
                               openingAdvanceAmount:
                                   double.tryParse(openingAdvCtrl.text) ?? 0.0,
-                              openingAdvanceRemarks: openingAdvNoteCtrl.text,
                             );
 
                             if (!ctx.mounted) return;
@@ -754,13 +1004,35 @@ class _StaffScreenState extends State<StaffScreen> {
     final mobileCtrl = TextEditingController(text: emp.mobileNumber);
     final graceCtrl =
         TextEditingController(text: emp.monthlyGraceMinutes.toString());
+    final otCtrl =
+        TextEditingController(text: emp.otHourlyRate.toStringAsFixed(1));
+
     String role = emp.role;
     String status = emp.status;
     int weeklyOff = emp.weeklyPaidOffDay;
+    bool isTestUser = emp.isTestAccount;
+    String otRateMode = emp.otRateMode;
+    DateTime joinDateObj =
+        DateTime.tryParse(emp.joinDate) ?? DateTime.now();
+    DateTime? dobObj =
+        emp.dateOfBirth != null ? DateTime.tryParse(emp.dateOfBirth!) : null;
     String shiftId = shifts.any((s) => s.shiftId == emp.shiftId)
         ? emp.shiftId
         : (shifts.isNotEmpty ? shifts.first.shiftId : 'default');
     bool saving = false;
+
+    void recalcAutoOt() {
+      if (otRateMode != 'auto') return;
+      ShiftModel? matchedShift;
+      for (final s in shifts) {
+        if (s.shiftId == shiftId) matchedShift = s;
+      }
+      final rate = _computeAutoOtRate(
+        monthlySalary: emp.monthlyBaseSalary,
+        shift: matchedShift,
+      );
+      otCtrl.text = rate.toStringAsFixed(1);
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -799,6 +1071,50 @@ class _StaffScreenState extends State<StaffScreen> {
                     labelText: 'Mobile Number',
                     border: OutlineInputBorder(),
                   ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: joinDateObj,
+                            firstDate: DateTime(2015),
+                            lastDate: DateTime.now().add(const Duration(days: 60)),
+                          );
+                          if (picked != null) {
+                            setModalState(() => joinDateObj = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.event_available_rounded, size: 17),
+                        label: Text('Joined: ${_formatDate(joinDateObj)}'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: dobObj ?? DateTime(1998, 1, 1),
+                            firstDate: DateTime(1955),
+                            lastDate: DateTime.now(),
+                          );
+                          if (picked != null) {
+                            setModalState(() => dobObj = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.cake_outlined, size: 17),
+                        label: Text(
+                          dobObj == null
+                              ? 'DOB (Optional)'
+                              : 'DOB: ${_formatDate(dobObj!)}',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -896,11 +1212,61 @@ class _StaffScreenState extends State<StaffScreen> {
                             ))
                         .toList(),
                     onChanged: (v) {
-                      if (v != null) setModalState(() => shiftId = v);
+                      if (v != null) {
+                        setModalState(() {
+                          shiftId = v;
+                          recalcAutoOt();
+                        });
+                      }
                     },
                   ),
                 ],
-                const SizedBox(height: 16),
+                if (_isAdmin) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: otCtrl,
+                          enabled: otRateMode == 'manual',
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: otRateMode == 'auto'
+                                ? 'Auto OT (₹/hr)'
+                                : 'Manual OT (₹/hr)',
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          setModalState(() {
+                            otRateMode =
+                                otRateMode == 'auto' ? 'manual' : 'auto';
+                            if (otRateMode == 'auto') recalcAutoOt();
+                          });
+                        },
+                        child: Text(
+                          otRateMode == 'auto'
+                              ? 'Override Manually'
+                              : 'Use Auto Rate',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Test Account'),
+                  subtitle: const Text(
+                    'Flag as test user (excluded from real payroll)',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: isTestUser,
+                  onChanged: (v) => setModalState(() => isTestUser = v),
+                ),
+                const SizedBox(height: 12),
                 FilledButton(
                   onPressed: saving
                       ? null
@@ -915,16 +1281,19 @@ class _StaffScreenState extends State<StaffScreen> {
                                 : nameCtrl.text.trim(),
                             username: emp.username,
                             mobileNumber: mobileCtrl.text.trim(),
-                            dateOfBirth: emp.dateOfBirth,
+                            dateOfBirth:
+                                dobObj != null ? _formatDate(dobObj!) : null,
+                            photoBase64: emp.photoBase64,
                             role: role,
-                            isTestAccount: emp.isTestAccount,
+                            isTestAccount: isTestUser,
                             shiftId: shiftId,
-                            joinDate: emp.joinDate,
+                            joinDate: _formatDate(joinDateObj),
                             weeklyPaidOffDay: weeklyOff,
                             monthlyBaseSalary: emp.monthlyBaseSalary,
                             payrollDivisorOverride: emp.payrollDivisorOverride,
-                            otHourlyRate: emp.otHourlyRate,
-                            otRateMode: emp.otRateMode,
+                            otHourlyRate:
+                                double.tryParse(otCtrl.text) ?? emp.otHourlyRate,
+                            otRateMode: otRateMode,
                             extraPayDayMultiplier: emp.extraPayDayMultiplier,
                             monthlyGraceMinutes:
                                 int.tryParse(graceCtrl.text) ?? emp.monthlyGraceMinutes,
@@ -959,10 +1328,8 @@ class _StaffScreenState extends State<StaffScreen> {
     final salaryCtrl =
         TextEditingController(text: emp.monthlyBaseSalary.toStringAsFixed(0));
     final otCtrl =
-        TextEditingController(text: emp.otHourlyRate.toStringAsFixed(0));
-    final dateCtrl = TextEditingController(
-      text: DateTime.now().toIso8601String().split('T').first,
-    );
+        TextEditingController(text: emp.otHourlyRate.toStringAsFixed(1));
+    final dateCtrl = TextEditingController(text: _formatDate(DateTime.now()));
     final remarksCtrl = TextEditingController();
 
     showDialog<void>(
@@ -984,6 +1351,14 @@ class _StaffScreenState extends State<StaffScreen> {
               TextField(
                 controller: salaryCtrl,
                 keyboardType: TextInputType.number,
+                onChanged: (val) {
+                  if (emp.otRateMode == 'auto') {
+                    final sal = double.tryParse(val) ?? 0.0;
+                    final rate =
+                        _computeAutoOtRate(monthlySalary: sal, shift: null);
+                    otCtrl.text = rate.toStringAsFixed(1);
+                  }
+                },
                 decoration: const InputDecoration(
                   labelText: 'New Monthly Base Salary (₹)',
                   border: OutlineInputBorder(),
