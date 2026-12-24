@@ -29,8 +29,8 @@ class StoreModel {
     required this.ownerName,
     required this.ownerUid,
     this.contactNumber = '',
-    required this.latitude,
-    required this.longitude,
+    this.latitude = 23.8388,
+    this.longitude = 78.7378,
     this.geofenceRadiusMeters = 75.0,
     this.autoCloseHour = 22,
     this.autoCloseMinute = 0,
@@ -84,28 +84,34 @@ class StoreModel {
     );
   }
 
-  Map<String, dynamic> toMap() => {
-        'storeCode': storeCode.trim().toUpperCase(),
-        'storeName': storeName.trim(),
-        'address': address.trim(),
-        'ownerName': ownerName.trim(),
-        'ownerUid': ownerUid,
-        'contactNumber': contactNumber.trim(),
-        'latitude': latitude,
-        'longitude': longitude,
-        'geofenceRadiusMeters': geofenceRadiusMeters,
-        'autoCloseHour': autoCloseHour,
-        'autoCloseMinute': autoCloseMinute,
-        'otBufferMinutes': otBufferMinutes,
-        'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
-        'payrollType': payrollType,
-        'pendingPayrollType': pendingPayrollType,
-        'pendingPayrollEffectiveMonth': pendingPayrollEffectiveMonth,
-        'payrollDivisorMode': payrollDivisorMode,
-        'defaultWeeklyPaidOffDay': defaultWeeklyPaidOffDay,
-        'allowManagerTransactions': allowManagerTransactions,
-        'allowManagerPunchEdits': allowManagerPunchEdits,
-      };
+  Map<String, dynamic> toMap({String? setupKey}) {
+    final data = <String, dynamic>{
+      'storeCode': storeCode.trim().toUpperCase(),
+      'storeName': storeName.trim(),
+      'address': address.trim(),
+      'ownerName': ownerName.trim(),
+      'ownerUid': ownerUid,
+      'contactNumber': contactNumber.trim(),
+      'latitude': latitude,
+      'longitude': longitude,
+      'geofenceRadiusMeters': geofenceRadiusMeters,
+      'autoCloseHour': autoCloseHour,
+      'autoCloseMinute': autoCloseMinute,
+      'otBufferMinutes': otBufferMinutes,
+      'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
+      'payrollType': payrollType,
+      'pendingPayrollType': pendingPayrollType,
+      'pendingPayrollEffectiveMonth': pendingPayrollEffectiveMonth,
+      'payrollDivisorMode': payrollDivisorMode,
+      'defaultWeeklyPaidOffDay': defaultWeeklyPaidOffDay,
+      'allowManagerTransactions': allowManagerTransactions,
+      'allowManagerPunchEdits': allowManagerPunchEdits,
+    };
+    if (setupKey != null && setupKey.isNotEmpty) {
+      data['setupKey'] = setupKey;
+    }
+    return data;
+  }
 
   static int _toInt(dynamic val, int fallback) {
     if (val is num) return val.toInt();
