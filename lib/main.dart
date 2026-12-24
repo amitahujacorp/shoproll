@@ -13,7 +13,7 @@ import 'screens/today_floor_screen.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.1';
+const String kAppVersion = 'v0.5.2';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -110,13 +110,34 @@ class ShopRollApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const primaryBrand = Color(0xFF0B5E58);
+    const secondaryBrand = Color(0xFF1E3A5F);
+    const canvasColor = Color(0xFFF1F5F4);
+
     return MaterialApp(
       title: 'ShopRoll',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F766E),
+          seedColor: primaryBrand,
+          primary: primaryBrand,
+          secondary: secondaryBrand,
+          surface: Colors.white,
           brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: canvasColor,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.white,
+          foregroundColor: Color(0xFF111827),
+          elevation: 0,
+          scrolledUnderElevation: 1,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          indicatorColor: const Color(0xFFD6ECE8),
+          labelTextStyle: WidgetStateProperty.all(
+            const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
         ),
         useMaterial3: true,
       ),
@@ -268,14 +289,24 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.2 — Offline Punch Queue, Shortfall Pool, PIN Reset & Reports',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Offline Punch-In/Out & Break queue with auto-sync'),
+              Text('• Unified Shortfall Pool (Late + Early Out - Monthly Grace)'),
+              Text('• Auto shift hours from Start/End time'),
+              Text('• Admin PIN reset & Master Key Admin recovery'),
+              Text('• Master Monthly PDF Register, CSV export & JSON Backup'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.1 — Shop Timing Controls, Staff Lifecycle & Go-Live Reset',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
-              Text('• Combined late-open & early/late-close overrides with AM sanity check'),
-              Text('• Future date shop timing scheduling & join-date weekly off clipping'),
+              Text('• Combined late-open & early/late-close overrides'),
               Text('• Relieved/left date, 2–3 month long leave & test user deletion'),
-              Text('• Explicit Cancel buttons on pop-ups & Go-Live Test Data Reset'),
+              Text('• Go-Live Test Data Reset'),
               SizedBox(height: 12),
               Text(
                 'v0.5.0 — Hourly/Monthly Payroll, Breaks & PDF Payslips',
@@ -283,18 +314,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               ),
               SizedBox(height: 6),
               Text('• Monthly Fixed & Hourly Payroll (Option A next-month switch)'),
-              Text('• Break timer & manual break duration entry'),
-              Text('• Sunday/season extra-work pay & Month-End Lock'),
               Text('• Live "Earned Till Now" employee card & A4 PDF payslips'),
-              SizedBox(height: 12),
-              Text(
-                'v0.4.0 — GPS Geofenced Punch-In/Out & Live Floor',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Geofenced Punch-In & Punch-Out with late/OT calculation'),
-              Text('• Today\'s Live Floor board with date switcher & filters'),
-              Text('• Admin/Manager manual punch & status override'),
             ],
           ),
         ),
@@ -341,12 +361,19 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               children: [
                 Text(
                   store.storeName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold),
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0B5E58),
+                  ),
                 ),
                 Text(
-                  'Code: ${store.storeCode} • ${widget.employee.fullName} (${widget.employee.role.toUpperCase()}) • $kAppVersion',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  '${store.storeCode} • ${widget.employee.role.toUpperCase()} • $kAppVersion',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: Colors.black54),
                 ),
               ],
             ),
@@ -363,7 +390,12 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               ),
             ],
           ),
-          body: IndexedStack(index: safeIndex, children: pages),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: IndexedStack(index: safeIndex, children: pages),
+            ),
+          ),
           bottomNavigationBar: isAdminOrMgr
               ? NavigationBar(
                   selectedIndex: safeIndex,
