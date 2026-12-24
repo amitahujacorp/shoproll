@@ -1,0 +1,127 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+class AttendanceModel {
+  final String recordId; // Format: {uid}_{YYYY-MM-DD}
+  final String uid;
+  final String storeId;
+  final String employeeName;
+  final String date; // YYYY-MM-DD
+  final String monthKey; // YYYY-MM
+  final String shiftId;
+  final DateTime? punchInTime;
+  final DateTime? punchOutTime;
+  final double? punchInLat;
+  final double? punchInLng;
+  final double? punchInDistanceMeters;
+  final double? punchOutLat;
+  final double? punchOutLng;
+  final double? punchOutDistanceMeters;
+  final int lateMinutes;
+  final int overtimeMinutes;
+  final double workedHours;
+  final String status; // 'present' | 'half_day' | 'absent' | 'paid_off' | 'leave'
+  final bool isManualOverride;
+  final String remarks;
+
+  const AttendanceModel({
+    required this.recordId,
+    required this.uid,
+    required this.storeId,
+    required this.employeeName,
+    required this.date,
+    required this.monthKey,
+    this.shiftId = 'default',
+    this.punchInTime,
+    this.punchOutTime,
+    this.punchInLat,
+    this.punchInLng,
+    this.punchInDistanceMeters,
+    this.punchOutLat,
+    this.punchOutLng,
+    this.punchOutDistanceMeters,
+    this.lateMinutes = 0,
+    this.overtimeMinutes = 0,
+    this.workedHours = 0.0,
+    this.status = 'present',
+    this.isManualOverride = false,
+    this.remarks = '',
+  });
+
+  bool get isClockedIn => punchInTime != null && punchOutTime == null;
+  bool get isCompleted => punchInTime != null && punchOutTime != null;
+
+  factory AttendanceModel.fromMap(String id, Map<String, dynamic> map) {
+    return AttendanceModel(
+      recordId: id,
+      uid: (map['uid'] ?? '').toString(),
+      storeId: (map['storeId'] ?? '').toString(),
+      employeeName: (map['employeeName'] ?? '').toString(),
+      date: (map['date'] ?? '').toString(),
+      monthKey: (map['monthKey'] ?? '').toString(),
+      shiftId: (map['shiftId'] ?? 'default').toString(),
+      punchInTime: _toDateTime(map['punchInTime']),
+      punchOutTime: _toDateTime(map['punchOutTime']),
+      punchInLat: _toDoubleOrNull(map['punchInLat']),
+      punchInLng: _toDoubleOrNull(map['punchInLng']),
+      punchInDistanceMeters: _toDoubleOrNull(map['punchInDistanceMeters']),
+      punchOutLat: _toDoubleOrNull(map['punchOutLat']),
+      punchOutLng: _toDoubleOrNull(map['punchOutLng']),
+      punchOutDistanceMeters: _toDoubleOrNull(map['punchOutDistanceMeters']),
+      lateMinutes: _toInt(map['lateMinutes'], 0),
+      overtimeMinutes: _toInt(map['overtimeMinutes'], 0),
+      workedHours: _toDouble(map['workedHours'], 0.0),
+      status: (map['status'] ?? 'present').toString(),
+      isManualOverride: map['isManualOverride'] == true,
+      remarks: (map['remarks'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'recordId': recordId,
+        'uid': uid,
+        'storeId': storeId,
+        'employeeName': employeeName,
+        'date': date,
+        'monthKey': monthKey,
+        'shiftId': shiftId,
+        'punchInTime':
+            punchInTime != null ? Timestamp.fromDate(punchInTime!) : null,
+        'punchOutTime':
+            punchOutTime != null ? Timestamp.fromDate(punchOutTime!) : null,
+        'punchInLat': punchInLat,
+        'punchInLng': punchInLng,
+        'punchInDistanceMeters': punchInDistanceMeters,
+        'punchOutLat': punchOutLat,
+        'punchOutLng': punchOutLng,
+        'punchOutDistanceMeters': punchOutDistanceMeters,
+        'lateMinutes': lateMinutes,
+        'overtimeMinutes': overtimeMinutes,
+        'workedHours': workedHours,
+        'status': status,
+        'isManualOverride': isManualOverride,
+        'remarks': remarks,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  static DateTime? _toDateTime(dynamic val) {
+    if (val is Timestamp) return val.toDate();
+    if (val is String) return DateTime.tryParse(val);
+    return null;
+  }
+
+  static int _toInt(dynamic val, int fallback) {
+    if (val is num) return val.toInt();
+    return int.tryParse(val?.toString() ?? '') ?? fallback;
+  }
+
+  static double _toDouble(dynamic val, double fallback) {
+    if (val is num) return val.toDouble();
+    return double.tryParse(val?.toString() ?? '') ?? fallback;
+  }
+
+  static double? _toDoubleOrNull(dynamic val) {
+    if (val == null) return null;
+    if (val is num) return val.toDouble();
+    return double.tryParse(val.toString());
+  }
+}
