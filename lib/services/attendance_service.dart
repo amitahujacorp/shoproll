@@ -6,7 +6,6 @@ import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 
-
 class PunchActionResult {
   final bool success;
   final String message;
@@ -17,11 +16,38 @@ class PunchActionResult {
 class AttendanceService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
+  static const List<String> _weekdays = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+
   static String formatDateKey(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
     final m = dt.month.toString().padLeft(2, '0');
     final d = dt.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
+  }
+
+  static String formatDateWithDay(DateTime dt) {
+    final dayName = _weekdays[dt.weekday - 1];
+    return '$dayName,${formatDateKey(dt)}';
+  }
+
+  static String formatDateKeyWithDay(String dateKey) {
+    final parsed = DateTime.tryParse(dateKey);
+    if (parsed == null) return dateKey;
+    return formatDateWithDay(parsed);
+  }
+
+  static String formatTime24(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '$h:$m';
   }
 
   Stream<List<AttendanceModel>> streamDailyAttendance(
@@ -38,6 +64,86 @@ class AttendanceService {
       return snap.docs
           .map((d) => AttendanceModel.fromMap(d.id, d.data()))
           .toList();
+    });
+  }
+
+  Stream<List<AttendanceModel>> streamPendingOvertimeRecords(String storeId) {
+    return _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('attendance')
+        .where('otApprovalStatus', isEqualTo: 'pending')
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+      final list = snap.docs
+          .map((d) => AttendanceModel.fromMap(d.id, d.data()))
+          .where((a) => a.pendingOvertimeMinutes > 0)
+          .toList();
+      list.sort((a, b) => b.date.compareTo(a.date));
+      return list;
+    });
+  }
+
+  Stream<List<AttendanceModel>> streamIncompletePastRecords(String storeId) {
+    final todayKey = formatDateKey(DateTime.now());
+    final currentMonth = todayKey.substring(0, 7);
+    return _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('attendance')
+        .where('monthKey', isEqualTo: currentMonth)
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+      final list = snap.docs
+          .map((d) => AttendanceModel.fromMap(d.id, d.data()))
+          .where((a) =>
+              a.punchInTime != null &&
+              a.punchOutTime == null &&
+              a.date.compareTo(todayKey) < 0)
+          .toList();
+      list.sort((a, b) => b.date.compareTo(a.date));
+      return list;
+    });
+  }
+
+  Future<void> approveOrAdjustOvertime({
+    required String storeId,
+    required String recordId,
+    required int approvedMinutes,
+    String remarkNote = '',
+  }) async {
+    final cleanMins = approvedMinutes.clamp(0, 600);
+    final updates = <String, dynamic>{
+      'overtimeMinutes': cleanMins,
+      'pendingOvertimeMinutes': 0,
+      'otApprovalStatus': cleanMins > 0 ? 'approved' : 'rejected',
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (remarkNote.trim().isNotEmpty) {
+      updates['remarks'] = remarkNote.trim();
+    }
+    await _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('attendance')
+        .doc(recordId)
+        .update(updates);
+  }
+
+  Future<void> rejectOvertime({
+    required String storeId,
+    required String recordId,
+  }) async {
+    await _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('attendance')
+        .doc(recordId)
+        .update({
+      'overtimeMinutes': 0,
+      'pendingOvertimeMinutes': 0,
+      'otApprovalStatus': 'rejected',
+      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -90,7 +196,7 @@ class AttendanceService {
     DocumentReference docRef,
     Map<String, dynamic> data,
   ) async {
-       try {
+    try {
       await docRef.set(data).timeout(const Duration(seconds: 2));
       return false;
     } on TimeoutException {
@@ -325,7 +431,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
 
@@ -393,8 +499,8 @@ class AttendanceService {
     return PunchActionResult(
       success: true,
       message: lateMins > 0
-          ? 'Punched in (${distance.toStringAsFixed(0)}m • ${lateMins}m late)$offlineTag'
-          : 'Punched in on time (${distance.toStringAsFixed(0)}m from store)$offlineTag',
+          ? 'Punched in at ${formatTime24(now)} (${distance.toStringAsFixed(0)}m • ${lateMins}m late)$offlineTag'
+          : 'Punched in on time at ${formatTime24(now)} (${distance.toStringAsFixed(0)}m)$offlineTag',
     );
   }
 
@@ -433,7 +539,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
       lat = pos.latitude;
@@ -456,9 +562,22 @@ class AttendanceService {
     final netWorkedMins = (rawSpanMins - totalBreak).clamp(0, 1440);
     final workedHrs = double.parse((netWorkedMins / 60.0).toStringAsFixed(2));
     final earlyMins = _computeEarlyLeaveMinutes(now, shift, dayOverride);
-    final otMins = _computeOvertimeMinutes(
+    final rawOtMins = _computeOvertimeMinutes(
         now, shift, store.otBufferMinutes, dayOverride);
     final finalStatus = _computeDayStatus(workedHrs, shift, dayOverride);
+
+    int approvedOt = 0;
+    int pendingOt = 0;
+    String otStatus = 'none';
+    if (rawOtMins > 0) {
+      if (store.requireOvertimeApproval && employee.role != 'admin') {
+        pendingOt = rawOtMins;
+        otStatus = 'pending';
+      } else {
+        approvedOt = rawOtMins;
+        otStatus = 'approved';
+      }
+    }
 
     final updated = AttendanceModel(
       recordId: existingRecord.recordId,
@@ -480,7 +599,9 @@ class AttendanceService {
       punchOutDistanceMeters: distance,
       lateMinutes: existingRecord.lateMinutes,
       earlyLeaveMinutes: earlyMins,
-      overtimeMinutes: otMins,
+      overtimeMinutes: approvedOt,
+      pendingOvertimeMinutes: pendingOt,
+      otApprovalStatus: otStatus,
       workedHours: workedHrs,
       status: finalStatus,
       isManualOverride: existingRecord.isManualOverride,
@@ -498,10 +619,17 @@ class AttendanceService {
     final offlineTag =
         savedOffline ? ' [Saved Offline — will auto-sync]' : '';
 
+    String otMsg = '';
+    if (pendingOt > 0) {
+      otMsg = ' • +${pendingOt}m OT sent for approval';
+    } else if (approvedOt > 0) {
+      otMsg = ' • +${approvedOt}m OT';
+    }
+
     return PunchActionResult(
       success: true,
       message:
-          'Punched out! Net ${workedHrs.toStringAsFixed(1)}h${earlyMins > 0 ? " • Early ${earlyMins}m" : ""}${otMins > 0 ? " • +${otMins}m OT" : ""}$offlineTag',
+          'Punched out at ${formatTime24(now)}! Net ${workedHrs.toStringAsFixed(1)}h${earlyMins > 0 ? " • Early ${earlyMins}m" : ""}$otMsg$offlineTag',
     );
   }
 
@@ -551,6 +679,8 @@ class AttendanceService {
       lateMinutes: lateMins,
       earlyLeaveMinutes: earlyMins,
       overtimeMinutes: otMins,
+      pendingOvertimeMinutes: 0,
+      otApprovalStatus: otMins > 0 ? 'approved' : 'none',
       workedHours: workedHrs,
       status: status,
       isManualOverride: true,
