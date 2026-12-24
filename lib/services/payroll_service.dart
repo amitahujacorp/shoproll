@@ -233,8 +233,9 @@ class PayrollService {
     final d = int.tryParse(dateParts[2]) ?? 1;
 
     double credit = 0.0;
-    if (dayOverride.type == 'early_close' &&
-        dayOverride.actualCloseHour != null) {
+
+    // 1. Early Closure Credit (if actual close < scheduled shift end)
+    if (dayOverride.hasCustomClose && dayOverride.actualCloseHour != null) {
       final actualClose = DateTime(
         y,
         m,
@@ -252,8 +253,8 @@ class PayrollService {
       }
     }
 
-    if (dayOverride.type == 'late_open' &&
-        dayOverride.actualOpenHour != null) {
+    // 2. Late Opening Credit (if actual open > scheduled shift start)
+    if (dayOverride.hasLateOpen && dayOverride.actualOpenHour != null) {
       final actualOpen = DateTime(
         y,
         m,
@@ -296,8 +297,10 @@ class PayrollService {
     final empAtt = allAttendance.where((a) => a.uid == emp.uid).toList();
     final empTx = allTransactions.where((t) => t.uid == emp.uid).toList();
 
-    final todayStr = AttendanceService.formatDateKey(DateTime.now());
     final now = DateTime.now();
+    final todayStr = AttendanceService.formatDateKey(now);
+    final effectiveJoinDate =
+        emp.joinDate.trim().isNotEmpty ? emp.joinDate.trim() : todayStr;
 
     int presentDays = 0;
     int halfDays = 0;
@@ -409,7 +412,7 @@ class PayrollService {
       final dateStr =
           '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
 
-      if (emp.joinDate.isNotEmpty && dateStr.compareTo(emp.joinDate) < 0) {
+      if (dateStr.compareTo(effectiveJoinDate) < 0) {
         continue;
       }
       if (emp.lastWorkingDate != null &&
@@ -419,6 +422,8 @@ class PayrollService {
       }
       if (emp.leaveStartDate != null &&
           emp.leaveEndDate != null &&
+          emp.leaveStartDate!.isNotEmpty &&
+          emp.leaveEndDate!.isNotEmpty &&
           dateStr.compareTo(emp.leaveStartDate!) >= 0 &&
           dateStr.compareTo(emp.leaveEndDate!) <= 0) {
         continue;
