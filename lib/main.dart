@@ -16,7 +16,7 @@ import 'services/attendance_service.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.4';
+const String kAppVersion = 'v0.5.5';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -379,6 +379,14 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.5 — Always-Visible @Username in Top Bar & Edit Profile',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Displays @username in the top AppBar on desktop & mobile'),
+              Text('• Shows read-only Login Username inside Edit Profile sheet'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.4 — Native CSV/JSON Downloads & In-App Quick-Start Guide',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
@@ -401,17 +409,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               Text(
                   '• Past-date unclosed punches show MISSING OUT instead of ON FLOOR'),
               Text('• Final Payroll Adjustment & 1-tap Round-Off with remarks'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.2 — Offline Punch Queue, Shortfall Pool, PIN Reset & Reports',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Offline Punch-In/Out & Break queue with auto-sync'),
-              Text(
-                  '• Unified Shortfall Pool (Late + Early Out - Monthly Grace)'),
-              Text('• Admin PIN reset & Master Key Admin recovery'),
-              Text('• Master Monthly PDF Register & JSON Backup'),
             ],
           ),
         ),
@@ -939,7 +936,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                               ),
                             ),
                             Text(
-                              '${store.storeCode} • ${widget.employee.role.toUpperCase()} • $kAppVersion',
+                              '${store.storeCode} • @${widget.employee.username} (${widget.employee.role.toUpperCase()}) • $kAppVersion',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
