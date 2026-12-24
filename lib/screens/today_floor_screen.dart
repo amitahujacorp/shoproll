@@ -65,6 +65,12 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     return '${h12.toString().padLeft(2, '0')}:$m $period';
   }
 
+  String _fmt12Hour(int h, int m) {
+    final period = h >= 12 ? 'PM' : 'AM';
+    final h12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
+    return '${h12.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')} $period';
+  }
+
   ShiftModel _resolveShift(EmployeeModel emp, List<ShiftModel> shifts) {
     for (final s in shifts) {
       if (s.shiftId == emp.shiftId) return s;
@@ -171,7 +177,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             monthKey,
           ),
           builder: (context, monthTxSnap) {
-           return StreamBuilder<DayOverrideMap>(
+            return StreamBuilder<DayOverrideMap>(
               stream: _payrollService.streamMonthlyDayOverrides(
                 widget.store.storeId,
                 monthKey,
@@ -488,7 +494,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         context: context,
                         initialDate: _selectedDate,
                         firstDate: DateTime(2025),
-                        lastDate: DateTime.now().add(const Duration(days: 1)),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
                       );
                       if (picked != null) {
                         setState(() => _selectedDate = picked);
@@ -504,7 +510,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                           ),
                         ),
                         const Text(
-                          'Tap date to view past days',
+                          'Tap date to pick any past or upcoming day',
                           style: TextStyle(fontSize: 11, color: Colors.black54),
                         ),
                       ],
@@ -513,12 +519,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: _isToday
-                      ? null
-                      : () => setState(() {
-                            _selectedDate =
-                                _selectedDate.add(const Duration(days: 1));
-                          }),
+                  onPressed: () => setState(() {
+                    _selectedDate = _selectedDate.add(const Duration(days: 1));
+                  }),
                 ),
               ],
             ),
@@ -530,8 +533,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 icon: const Icon(Icons.store_mall_directory_outlined, size: 17),
                 label: Text(
                   dayOverride == null
-                      ? 'Shop Timing: Normal (Tap for Early Close / Late Open)'
-                      : 'Shop Override: ${dayOverride.type.toUpperCase()}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
+                      ? 'Shop Timing ($dateKey): Normal — Tap to Customize'
+                      : '${dayOverride.summaryLabel}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -587,127 +590,229 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     String dateKey,
     ShopDayOverrideModel? existing,
   ) {
-    String type = existing?.type ?? 'normal';
+    String type = existing?.type ?? 'custom_hours';
+    if (type == 'normal') type = 'custom_hours';
+
+    bool hasLateOpen = existing?.hasLateOpen ?? false;
     int openH = existing?.actualOpenHour ?? 11;
-    int openM = existing?.actualOpenMinute ?? 0;
+    int openM = existing?.actualOpenMinute ?? 30;
+
+    bool hasCustomClose = existing?.hasCustomClose ?? false;
     int closeH = existing?.actualCloseHour ?? 19;
     int closeM = existing?.actualCloseMinute ?? 0;
+
+    bool confirmUnusualAm = false;
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Shop Timing Override ($dateKey)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (ctx, setDialogState) {
+          final unusualOpenAm = hasLateOpen && openH < 7;
+          final unusualCloseAm = hasCustomClose && closeH >= 1 && closeH < 12;
+          final hasAmWarning =
+              type == 'custom_hours' && (unusualOpenAm || unusualCloseAm);
+
+          return AlertDialog(
+            title: Row(
               children: [
-                DropdownButtonFormField<String>(
-                  value: type,
-                  decoration: const InputDecoration(
-                    labelText: 'Day Operating Mode',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'normal',
-                      child: Text('Normal Store Hours'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'early_close',
-                      child: Text('Early Shop Closure (Credits Full Shift)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'late_open',
-                      child: Text('Late Shop Opening (Credits Full Shift)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'holiday',
-                      child: Text('Paid Store Holiday (Full Day Credit)'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => type = v);
-                  },
-                ),
-                if (type == 'early_close') ...[
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final picked = await showTimePicker(
-                        context: ctx,
-                        initialTime: TimeOfDay(hour: closeH, minute: closeM),
-                      );
-                      if (picked != null) {
-                        setDialogState(() {
-                          closeH = picked.hour;
-                          closeM = picked.minute;
-                        });
-                      }
-                    },
-                    child: Text(
-                      'Actual Shop Close Time: ${closeH.toString().padLeft(2, '0')}:${closeM.toString().padLeft(2, '0')}',
-                    ),
-                  ),
-                ],
-                if (type == 'late_open') ...[
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final picked = await showTimePicker(
-                        context: ctx,
-                        initialTime: TimeOfDay(hour: openH, minute: openM),
-                      );
-                      if (picked != null) {
-                        setDialogState(() {
-                          openH = picked.hour;
-                          openM = picked.minute;
-                        });
-                      }
-                    },
-                    child: Text(
-                      'Actual Shop Open Time: ${openH.toString().padLeft(2, '0')}:${openM.toString().padLeft(2, '0')}',
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                TextField(
-                  controller: reasonCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason (e.g. Heavy Rain / Festival / Bandh)',
-                    border: OutlineInputBorder(),
-                  ),
+                Expanded(child: Text('Shop Timing ($dateKey)')),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: type,
+                    decoration: const InputDecoration(
+                      labelText: 'Day Operating Mode',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'custom_hours',
+                        child: Text('Custom Open / Close Hours'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'holiday',
+                        child: Text('Paid Store Holiday (Full Day Credit)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'normal',
+                        child: Text('Reset to Normal Store Hours'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => type = v);
+                    },
+                  ),
+                  if (type == 'custom_hours') ...[
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: hasLateOpen,
+                      title: const Text('Shop Opened Late'),
+                      subtitle: const Text(
+                        'Waives late arrival & credits morning hours',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      onChanged: (v) => setDialogState(() {
+                        hasLateOpen = v ?? false;
+                        confirmUnusualAm = false;
+                      }),
+                    ),
+                    if (hasLateOpen)
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay(hour: openH, minute: openM),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              openH = picked.hour;
+                              openM = picked.minute;
+                              confirmUnusualAm = false;
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.access_time_rounded, size: 17),
+                        label: Text(
+                            'Actual Open Time: ${_fmt12Hour(openH, openM)}'),
+                      ),
+                    const Divider(height: 12),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: hasCustomClose,
+                      title: const Text('Shop Closed Early or Late'),
+                      subtitle: const Text(
+                        'Early close credits remaining shift; late close shifts OT start',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      onChanged: (v) => setDialogState(() {
+                        hasCustomClose = v ?? false;
+                        confirmUnusualAm = false;
+                      }),
+                    ),
+                    if (hasCustomClose)
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime:
+                                TimeOfDay(hour: closeH, minute: closeM),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              closeH = picked.hour;
+                              closeM = picked.minute;
+                              confirmUnusualAm = false;
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.access_time_rounded, size: 17),
+                        label: Text(
+                            'Actual Close Time: ${_fmt12Hour(closeH, closeM)}'),
+                      ),
+                    if (hasAmWarning) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          border: Border.all(color: Colors.red.shade300),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Unusual AM Time Detected! Did you mean PM instead of AM?',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red.shade900,
+                              ),
+                            ),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              value: confirmUnusualAm,
+                              title: const Text(
+                                'Yes, this AM time is intentional',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                              onChanged: (v) => setDialogState(
+                                  () => confirmUnusualAm = v ?? false),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason (e.g. Heavy Rain / Festival / Bandh)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            FilledButton(
-              onPressed: () async {
-                final model = ShopDayOverrideModel(
-                  date: dateKey,
-                  monthKey: dateKey.substring(0, 7),
-                  type: type,
-                  actualOpenHour: type == 'late_open' ? openH : null,
-                  actualOpenMinute: type == 'late_open' ? openM : null,
-                  actualCloseHour: type == 'early_close' ? closeH : null,
-                  actualCloseMinute: type == 'early_close' ? closeM : null,
-                  reason: reasonCtrl.text,
-                );
-                await _attService.saveDayOverride(widget.store.storeId, model);
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                _toast('Saved shop timing rule for $dateKey');
-              },
-              child: const Text('Save Rule'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (hasAmWarning && !confirmUnusualAm)
+                    ? null
+                    : () async {
+                        final model = ShopDayOverrideModel(
+                          date: dateKey,
+                          monthKey: dateKey.substring(0, 7),
+                          type: type,
+                          hasLateOpen:
+                              type == 'custom_hours' ? hasLateOpen : false,
+                          actualOpenHour:
+                              (type == 'custom_hours' && hasLateOpen)
+                                  ? openH
+                                  : null,
+                          actualOpenMinute:
+                              (type == 'custom_hours' && hasLateOpen)
+                                  ? openM
+                                  : null,
+                          hasCustomClose:
+                              type == 'custom_hours' ? hasCustomClose : false,
+                          actualCloseHour:
+                              (type == 'custom_hours' && hasCustomClose)
+                                  ? closeH
+                                  : null,
+                          actualCloseMinute:
+                              (type == 'custom_hours' && hasCustomClose)
+                                  ? closeM
+                                  : null,
+                          reason: reasonCtrl.text,
+                        );
+                        await _attService.saveDayOverride(
+                            widget.store.storeId, model);
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        _toast('Saved shop timing rule for $dateKey');
+                      },
+                child: const Text('Save Rule'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -885,7 +990,15 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Manual Entry — ${emp.fullName}'),
+          title: Row(
+            children: [
+              Expanded(child: Text('Manual Entry — ${emp.fullName}')),
+              IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ],
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
