@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
+import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 
 class StoreSettingsScreen extends StatefulWidget {
@@ -31,6 +32,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
 
   late int _autoCloseHour;
   late int _autoCloseMinute;
+  late String _selectedPayrollType;
   late String _divisorMode;
   late int _defaultWeeklyOff;
   late bool _allowMgrTx;
@@ -54,6 +56,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         TextEditingController(text: s.defaultMonthlyGraceMinutes.toString());
     _autoCloseHour = s.autoCloseHour;
     _autoCloseMinute = s.autoCloseMinute;
+    _selectedPayrollType = s.pendingPayrollType ?? s.payrollType;
     _divisorMode = s.payrollDivisorMode;
     _defaultWeeklyOff = s.defaultWeeklyPaidOffDay;
     _allowMgrTx = s.allowManagerTransactions;
@@ -122,6 +125,18 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     setState(() => _saving = true);
 
     try {
+      String activeType = widget.store.payrollType;
+      String? pendingType = widget.store.pendingPayrollType;
+      String? pendingEffMonth = widget.store.pendingPayrollEffectiveMonth;
+
+      if (_selectedPayrollType != activeType) {
+        pendingType = _selectedPayrollType;
+        pendingEffMonth = PayrollService.nextMonthKey(DateTime.now());
+      } else {
+        pendingType = null;
+        pendingEffMonth = null;
+      }
+
       final updated = StoreModel(
         storeId: widget.store.storeId,
         storeCode: widget.store.storeCode,
@@ -142,6 +157,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             (int.tryParse(_otBufferCtrl.text) ?? 30).clamp(0, 180),
         defaultMonthlyGraceMinutes:
             (int.tryParse(_graceCtrl.text) ?? 180).clamp(0, 1440),
+        payrollType: activeType,
+        pendingPayrollType: pendingType,
+        pendingPayrollEffectiveMonth: pendingEffMonth,
         payrollDivisorMode: _divisorMode,
         defaultWeeklyPaidOffDay: _defaultWeeklyOff,
         allowManagerTransactions: _allowMgrTx,
@@ -149,7 +167,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       );
 
       await _storeService.updateStoreSettings(updated);
-      _toast('Store settings saved!');
+      _toast(pendingType != null
+          ? 'Settings saved! ${pendingType.toUpperCase()} payroll takes effect $pendingEffMonth-01.'
+          : 'Store settings saved!');
     } catch (e) {
       _toast('Save failed: $e', isError: true);
     } finally {
@@ -159,6 +179,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final nextMonth = PayrollService.nextMonthKey(DateTime.now());
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7F6),
       body: ListView(
@@ -245,6 +267,44 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             title: 'Attendance & Payroll Rules',
             icon: Icons.rule_rounded,
             children: [
+              DropdownButtonFormField<String>(
+                value: _selectedPayrollType,
+                decoration: const InputDecoration(
+                  labelText: 'Payroll Calculation System',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'monthly',
+                    child: Text('Monthly Fixed Salary (Day-Based + OT)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'hourly',
+                    child: Text('Hourly Payroll System (Paid Per Net Hour)'),
+                  ),
+                ],
+                onChanged: widget.isAdmin
+                    ? (v) {
+                        if (v != null) setState(() => _selectedPayrollType = v);
+                      }
+                    : null,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _selectedPayrollType != widget.store.payrollType
+                    ? 'Safe Transition (Option A): Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode automatically starts $nextMonth-01.'
+                    : 'Active mode: ${widget.store.payrollType.toUpperCase()}. Weekly offs remain paid; season Sunday work adds extra hours.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: _selectedPayrollType != widget.store.payrollType
+                      ? Colors.deepOrange.shade800
+                      : Colors.black54,
+                  fontWeight: _selectedPayrollType != widget.store.payrollType
+                      ? FontWeight.w600
+                      : FontWeight.normal,
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -276,7 +336,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               DropdownButtonFormField<String>(
                 value: _divisorMode,
                 decoration: const InputDecoration(
-                  labelText: 'Daily Salary Divisor Formula',
+                  labelText: 'Daily / Hourly Base Divisor Formula',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
