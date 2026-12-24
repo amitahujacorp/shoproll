@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:printing/printing.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
+import '../services/attendance_service.dart';
 import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 
@@ -40,6 +44,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
 
   bool _capturingGps = false;
   bool _saving = false;
+  bool _exportingBackup = false;
 
   @override
   void initState() {
@@ -81,10 +86,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  double _calcShiftHours(int startH, int startM, int endH, int endM) {
+    final startMins = startH * 60 + startM;
+    int endMins = endH * 60 + endM;
+    if (endMins <= startMins) endMins += 24 * 60;
+    return double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
   }
 
   Future<void> _captureCurrentStoreLocation() async {
@@ -177,14 +189,33 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     }
   }
 
+  Future<void> _downloadFullBackup() async {
+    setState(() => _exportingBackup = true);
+    try {
+      final jsonStr =
+          await _storeService.exportFullStoreBackupJson(widget.store.storeId);
+      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+      final dateStr = AttendanceService.formatDateKey(DateTime.now());
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'ShopRoll_${widget.store.storeCode}_Backup_$dateStr.json',
+      );
+      _toast('Exported complete store backup JSON!');
+    } catch (e) {
+      _toast('Backup export failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _exportingBackup = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final nextMonth = PayrollService.nextMonthKey(DateTime.now());
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F7F6),
+      backgroundColor: Colors.transparent,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
         children: [
           _sectionCard(
             title: 'Store Geofence & GPS Location',
@@ -276,7 +307,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 items: const [
                   DropdownMenuItem(
                     value: 'monthly',
-                    child: Text('Monthly Fixed Salary (Day-Based + OT)'),
+                    child: Text('Monthly Fixed Salary (Day-Based + Shortfall)'),
                   ),
                   DropdownMenuItem(
                     value: 'hourly',
@@ -292,8 +323,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               const SizedBox(height: 6),
               Text(
                 _selectedPayrollType != widget.store.payrollType
-                    ? 'Safe Transition (Option A): Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode automatically starts $nextMonth-01.'
-                    : 'Active mode: ${widget.store.payrollType.toUpperCase()}. Weekly offs remain paid; season Sunday work adds extra hours.',
+                    ? 'Safe Transition (Option A): Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode starts $nextMonth-01.'
+                    : 'Active mode:${widget.store.payrollType.toUpperCase()}. Late + early-out minutes pool against monthly grace and deduct at exact hourly rate.',
                 style: TextStyle(
                   fontSize: 11,
                   color: _selectedPayrollType != widget.store.payrollType
@@ -313,7 +344,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       enabled: widget.isAdmin,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: 'Default Monthly Grace (mins)',
+                        labelText: 'Monthly Shortfall Grace (mins)',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -403,6 +434,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 const SizedBox(height: 10),
                 FilledButton.icon(
                   onPressed: _saving ? null : _saveSettings,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
                   icon: const Icon(Icons.save_rounded),
                   label: Text(_saving ? 'Saving...' : 'Save Store Settings'),
                 ),
@@ -413,7 +447,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           _buildShiftsSection(),
           if (widget.isAdmin) ...[
             const SizedBox(height: 12),
-            _buildGoLiveResetSection(),
+            _buildBackupAndResetSection(),
           ],
         ],
       ),
@@ -445,7 +479,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 title: Text(s.name,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  '${s.formattedWindow} • Grace: ${s.dailyGraceMinutes}m • Full Day: ${s.minFullDayHours}h',
+                  '${s.formattedWindow} • Duration: ${_calcShiftHours(s.startHour, s.startMinute, s.endHour, s.endMinute).toStringAsFixed(1)}h • Daily Grace: ${s.dailyGraceMinutes}m',
                   style: const TextStyle(fontSize: 12),
                 ),
                 trailing: widget.isAdmin
@@ -461,18 +495,33 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     );
   }
 
-  Widget _buildGoLiveResetSection() {
+  Widget _buildBackupAndResetSection() {
     return _sectionCard(
-      title: 'Go-Live & Test Data Reset',
-      icon: Icons.restart_alt_rounded,
+      title: 'Cloud Backup & Go-Live Reset',
+      icon: Icons.cloud_download_outlined,
       children: [
         const Text(
-          'Finished testing? Reset all attendance punches, advances, bonuses, shop overrides, and test accounts back to a clean Day-1 state while keeping Wear Well\'s store settings, shifts, and real staff.',
+          'Download a full JSON archive of your store settings, staff profiles, attendance records, and payroll snapshots for Google Drive safekeeping.',
           style: TextStyle(fontSize: 12, color: Colors.black87),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        FilledButton.tonalIcon(
+          onPressed: _exportingBackup ? null : _downloadFullBackup,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: Text(_exportingBackup
+              ? 'Preparing Backup...'
+              : 'Download Full Store Backup (.JSON)'),
+        ),
+        const Divider(height: 24),
+        const Text(
+          'Finished testing? Clear all attendance logs, advances, shop overrides, and test accounts to start fresh on Day 1.',
+          style: TextStyle(fontSize: 12, color: Colors.black87),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(46),
             foregroundColor: Colors.red.shade700,
             side: BorderSide(color: Colors.red.shade300),
           ),
@@ -560,129 +609,142 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     int endH = existing?.endHour ?? 21;
     int endM = existing?.endMinute ?? 0;
     final graceCtrl = TextEditingController(
-        text: (existing?.dailyGraceMinutes ?? 10).toString());
-    final fullDayCtrl = TextEditingController(
-        text: (existing?.minFullDayHours ?? 8.5).toString());
+        text: (existing?.dailyGraceMinutes ?? 0).toString());
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add New Shift' : 'Edit Shift'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (ctx, setDialogState) {
+          final autoHours = _calcShiftHours(startH, startM, endH, endM);
+          return AlertDialog(
+            title: Row(
               children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Shift Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime:
-                                TimeOfDay(hour: startH, minute: startM),
-                          );
-                          if (picked != null) {
-                            setDialogState(() {
-                              startH = picked.hour;
-                              startM = picked.minute;
-                            });
-                          }
-                        },
-                        child: Text(
-                            'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime: TimeOfDay(hour: endH, minute: endM),
-                          );
-                          if (picked != null) {
-                            setDialogState(() {
-                              endH = picked.hour;
-                              endM = picked.minute;
-                            });
-                          }
-                        },
-                        child: Text(
-                            'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: graceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Daily Grace (mins)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: fullDayCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Full Day (hrs)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
+                Expanded(
+                    child: Text(existing == null ? 'Add New Shift' : 'Edit Shift')),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Shift Name',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime:
+                                  TimeOfDay(hour: startH, minute: startM),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                startH = picked.hour;
+                                startM = picked.minute;
+                              });
+                            }
+                          },
+                          child: Text(
+                              'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime: TimeOfDay(hour: endH, minute: endM),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                endH = picked.hour;
+                                endM = picked.minute;
+                              });
+                            }
+                          },
+                          child: Text(
+                              'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Auto-Calculated Shift Duration: ${autoHours.toStringAsFixed(2)} hours',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Color(0xFF0B5E58),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: graceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Daily Grace Buffer (mins — set 0 for monthly pool only)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            FilledButton(
-              onPressed: () async {
-                final id = existing?.shiftId ??
-                    'shift_${DateTime.now().millisecondsSinceEpoch}';
-                final shift = ShiftModel(
-                  shiftId: id,
-                  name: nameCtrl.text.trim().isEmpty
-                      ? 'Store Shift'
-                      : nameCtrl.text.trim(),
-                  startHour: startH,
-                  startMinute: startM,
-                  endHour: endH,
-                  endMinute: endM,
-                  dailyGraceMinutes: int.tryParse(graceCtrl.text) ?? 10,
-                  minHalfDayHours: existing?.minHalfDayHours ?? 4.5,
-                  minFullDayHours: double.tryParse(fullDayCtrl.text) ?? 8.5,
-                );
-                await _storeService.saveShift(widget.store.storeId, shift);
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                _toast('Shift saved!');
-              },
-              child: const Text('Save Shift'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final id = existing?.shiftId ??
+                      'shift_${DateTime.now().millisecondsSinceEpoch}';
+                  final shift = ShiftModel(
+                    shiftId: id,
+                    name: nameCtrl.text.trim().isEmpty
+                        ? 'Store Shift'
+                        : nameCtrl.text.trim(),
+                    startHour: startH,
+                    startMinute: startM,
+                    endHour: endH,
+                    endMinute: endM,
+                    dailyGraceMinutes:
+                        (int.tryParse(graceCtrl.text) ?? 0).clamp(0, 120),
+                    minHalfDayHours:
+                        double.parse((autoHours * 0.5).toStringAsFixed(2)),
+                    minFullDayHours: autoHours,
+                  );
+                  await _storeService.saveShift(widget.store.storeId, shift);
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                  _toast('Shift saved (${autoHours.toStringAsFixed(1)} hrs)!');
+                },
+                child: const Text('Save Shift'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -694,7 +756,11 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     required List<Widget> children,
   }) {
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -702,7 +768,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           children: [
             Row(
               children: [
-                Icon(icon, color: const Color(0xFF0F766E), size: 20),
+                Icon(icon, color: const Color(0xFF0B5E58), size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
