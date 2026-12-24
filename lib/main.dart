@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'firebase_options.dart';
+import 'models/attendance_model.dart';
 import 'models/employee_model.dart';
 import 'models/store_model.dart';
 import 'screens/auth_screen.dart';
@@ -10,10 +12,11 @@ import 'screens/payroll_screen.dart';
 import 'screens/staff_screen.dart';
 import 'screens/store_settings_screen.dart';
 import 'screens/today_floor_screen.dart';
+import 'services/attendance_service.dart';
 import 'services/auth_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.2';
+const String kAppVersion = 'v0.5.3';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -276,7 +279,20 @@ class StoreDashboardShell extends StatefulWidget {
 
 class _StoreDashboardShellState extends State<StoreDashboardShell> {
   final StoreService _storeService = StoreService();
+  final AttendanceService _attService = AttendanceService();
   int _tabIndex = 0;
+
+  void _toast(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   void _showVersionLog(BuildContext context) {
     showDialog<void>(
@@ -289,13 +305,23 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.3 — Notification Bell, Adjustable OT Approval, 24h Clock & Round-Off',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Top-bar Notification Bell with live badge for OT, Devices, Missing Out & Birthdays'),
+              Text('• Adjustable Overtime Approval dialog (-15m/+15m + live Rs. preview)'),
+              Text('• Weekday names (Thu, 2026-12-24) & full 24-hour clock (HH:mm)'),
+              Text('• Past-date unclosed punches show MISSING OUT instead of ON FLOOR'),
+              Text('• Final Payroll Adjustment & 1-tap Round-Off with remarks'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.2 — Offline Punch Queue, Shortfall Pool, PIN Reset & Reports',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
               Text('• Offline Punch-In/Out & Break queue with auto-sync'),
               Text('• Unified Shortfall Pool (Late + Early Out - Monthly Grace)'),
-              Text('• Auto shift hours from Start/End time'),
               Text('• Admin PIN reset & Master Key Admin recovery'),
               Text('• Master Monthly PDF Register, CSV export & JSON Backup'),
               SizedBox(height: 12),
@@ -306,15 +332,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               SizedBox(height: 6),
               Text('• Combined late-open & early/late-close overrides'),
               Text('• Relieved/left date, 2–3 month long leave & test user deletion'),
-              Text('• Go-Live Test Data Reset'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.0 — Hourly/Monthly Payroll, Breaks & PDF Payslips',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Monthly Fixed & Hourly Payroll (Option A next-month switch)'),
-              Text('• Live "Earned Till Now" employee card & A4 PDF payslips'),
             ],
           ),
         ),
@@ -324,6 +341,432 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             child: const Text('Close'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openOvertimeAdjustDialog(
+    String storeId,
+    AttendanceModel rec,
+    double otHourlyRate,
+  ) {
+    final minsCtrl = TextEditingController(
+      text: rec.pendingOvertimeMinutes.toString(),
+    );
+    final remarkCtrl = TextEditingController(text: rec.remarks);
+    bool saving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentMins =
+              (int.tryParse(minsCtrl.text) ?? 0).clamp(0, 600);
+          final estRupees = (currentMins / 60.0) * otHourlyRate;
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Adjust & Approve OT — ${rec.employeeName}',
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Date: ${AttendanceService.formatDateKeyWithDay(rec.date)} • Detected Extra: +${rec.pendingOvertimeMinutes} mins',
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      IconButton.outlined(
+                        onPressed: () {
+                          final next = (currentMins - 15).clamp(0, 600);
+                          minsCtrl.text = next.toString();
+                          setDialogState(() {});
+                        },
+                        icon: const Icon(Icons.remove_rounded),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: minsCtrl,
+                          textAlign: TextAlign.center,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onChanged: (_) => setDialogState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Approved OT Mins',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.outlined(
+                        onPressed: () {
+                          final next = (currentMins + 15).clamp(0, 600);
+                          minsCtrl.text = next.toString();
+                          setDialogState(() {});
+                        },
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Approved Payout: $currentMins mins → ₹${estRupees.toStringAsFixed(0)} (@ ₹${otHourlyRate.toStringAsFixed(1)}/hr)',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Color(0xFF0B5E58),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: remarkCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Approval Note (Optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() => saving = true);
+                        await _attService.rejectOvertime(
+                          storeId: storeId,
+                          recordId: rec.recordId,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        _toast('Rejected overtime for ${rec.employeeName}');
+                      },
+                child: const Text('Reject (0m)',
+                    style: TextStyle(color: Colors.red)),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() => saving = true);
+                        await _attService.approveOrAdjustOvertime(
+                          storeId: storeId,
+                          recordId: rec.recordId,
+                          approvedMinutes: currentMins,
+                          remarkNote: remarkCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        _toast(
+                            'Approved $currentMins mins OT for ${rec.employeeName}');
+                      },
+                child: Text(saving ? 'Saving...' : 'Approve $currentMins m'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _openNotificationsSheet({
+    required StoreModel store,
+    required List<AttendanceModel> pendingOt,
+    required List<EmployeeModel> pendingDevices,
+    required List<AttendanceModel> missingOuts,
+    required List<EmployeeModel> birthdayStaff,
+    required Map<String, EmployeeModel> empByUid,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        minChildSize: 0.4,
+        maxChildSize: 0.9,
+        builder: (ctx, scrollCtrl) {
+          final totalAlerts = pendingOt.length +
+              pendingDevices.length +
+              missingOuts.length +
+              birthdayStaff.length;
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.notifications_active_rounded,
+                        color: Color(0xFF0B5E58)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Store Alerts & Approvals ($totalAlerts)',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Expanded(
+                  child: totalAlerts == 0
+                      ? const Center(
+                          child: Text(
+                            'All caught up! No pending approvals or alerts.',
+                            style: TextStyle(color: Colors.black54),
+                          ),
+                        )
+                      : ListView(
+                          controller: scrollCtrl,
+                          children: [
+                            for (final b in birthdayStaff)
+                              Card(
+                                elevation: 0,
+                                color: Colors.pink.shade50,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  leading: Icon(Icons.cake_rounded,
+                                      color: Colors.pink.shade700),
+                                  title: Text(
+                                    'Happy Birthday, ${b.fullName}!',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  subtitle: Text(
+                                    'Born ${b.dateOfBirth} • Wish them on the shop floor today',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            for (final ot in pendingOt) ...[
+                              Card(
+                                elevation: 0,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                      color: Colors.orange.shade300),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.more_time_rounded,
+                                              color: Color(0xFFC2410C),
+                                              size: 20),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Overtime Approval • ${ot.employeeName}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${AttendanceService.formatDateKeyWithDay(ot.date)} • Extra: +${ot.pendingOvertimeMinutes} mins (Out: ${ot.punchOutTime != null ? AttendanceService.formatTime24(ot.punchOutTime!) : "--:--"})',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.black54),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          TextButton(
+                                            onPressed: () async {
+                                              Navigator.of(ctx).pop();
+                                              await _attService.rejectOvertime(
+                                                storeId: store.storeId,
+                                                recordId: ot.recordId,
+                                              );
+                                              _toast(
+                                                  'Rejected OT for ${ot.employeeName}');
+                                            },
+                                            child: const Text(
+                                              'Reject',
+                                              style:
+                                                  TextStyle(color: Colors.red),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          FilledButton.icon(
+                                            onPressed: () {
+                                              Navigator.of(ctx).pop();
+                                              final otRate =
+                                                  empByUid[ot.uid]
+                                                          ?.otHourlyRate ??
+                                                      0.0;
+                                              _openOvertimeAdjustDialog(
+                                                store.storeId,
+                                                ot,
+                                                otRate,
+                                              );
+                                            },
+                                            icon: const Icon(
+                                                Icons.tune_rounded,
+                                                size: 16),
+                                            label: const Text(
+                                                'Adjust & Approve'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                            for (final dev in pendingDevices)
+                              Card(
+                                elevation: 0,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: Colors.blue.shade200),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                              Icons.phonelink_ring_rounded,
+                                              color: Color(0xFF1E3A5F),
+                                              size: 20),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Phone Binding Request • ${dev.fullName}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '@${dev.username} wants to bind ${dev.pendingDeviceLabel ?? "New Phone"}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.black54),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          TextButton(
+                                            onPressed: () async {
+                                              Navigator.of(ctx).pop();
+                                              await _storeService
+                                                  .rejectPendingDevice(dev.uid);
+                                              _toast(
+                                                  'Rejected device for ${dev.fullName}');
+                                            },
+                                            child: const Text(
+                                              'Reject',
+                                              style:
+                                                  TextStyle(color: Colors.red),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          FilledButton(
+                                            onPressed: () async {
+                                              Navigator.of(ctx).pop();
+                                              await _storeService
+                                                  .approvePendingDevice(dev);
+                                              _toast(
+                                                  'Approved phone for ${dev.fullName}');
+                                            },
+                                            child: const Text('Approve Phone'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            for (final miss in missingOuts)
+                              Card(
+                                elevation: 0,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: Colors.red.shade200),
+                                ),
+                                child: ListTile(
+                                  leading: Icon(Icons.error_outline_rounded,
+                                      color: Colors.red.shade700),
+                                  title: Text(
+                                    'Missing Punch-Out • ${miss.employeeName}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    '${AttendanceService.formatDateKeyWithDay(miss.date)} • Punched in at ${miss.punchInTime != null ? AttendanceService.formatTime24(miss.punchInTime!) : "--:--"} (Edit on Today tab)',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -354,76 +797,150 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
 
         final safeIndex = _tabIndex >= pages.length ? 0 : _tabIndex;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  store.storeName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0B5E58),
-                  ),
-                ),
-                Text(
-                  '${store.storeCode} • ${widget.employee.role.toUpperCase()} • $kAppVersion',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
-            ),
-            actions: [
-              IconButton(
-                tooltip: 'Version Log ($kAppVersion)',
-                icon: const Icon(Icons.info_outline_rounded),
-                onPressed: () => _showVersionLog(context),
-              ),
-              IconButton(
-                tooltip: 'Sign Out',
-                icon: const Icon(Icons.logout_rounded),
-                onPressed: widget.onSignOut,
-              ),
-            ],
-          ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 580),
-              child: IndexedStack(index: safeIndex, children: pages),
-            ),
-          ),
-          bottomNavigationBar: isAdminOrMgr
-              ? NavigationBar(
-                  selectedIndex: safeIndex,
-                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.today_outlined),
-                      selectedIcon: Icon(Icons.today_rounded),
-                      label: 'Today',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.account_balance_wallet_outlined),
-                      selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-                      label: 'Payroll',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.people_outline_rounded),
-                      selectedIcon: Icon(Icons.people_rounded),
-                      label: 'Staff',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.settings_outlined),
-                      selectedIcon: Icon(Icons.settings_rounded),
-                      label: 'Store & Shifts',
-                    ),
-                  ],
-                )
-              : null,
+        return StreamBuilder<List<EmployeeModel>>(
+          stream: isAdminOrMgr
+              ? _storeService.streamEmployees(store.storeId)
+              : const Stream.empty(),
+          builder: (context, empSnap) {
+            final allEmployees = empSnap.data ?? const <EmployeeModel>[];
+            final empByUid = <String, EmployeeModel>{
+              for (final e in allEmployees) e.uid: e,
+            };
+            final pendingDevices = allEmployees
+                .where((e) =>
+                    e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
+                .toList();
+
+            final now = DateTime.now();
+            final todayMmDd =
+                '${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+            final birthdayStaff = allEmployees.where((e) {
+              if (e.status != 'active' ||
+                  e.dateOfBirth == null ||
+                  e.dateOfBirth!.length < 10) {
+                return false;
+              }
+              return e.dateOfBirth!.substring(5, 10) == todayMmDd;
+            }).toList();
+
+            return StreamBuilder<List<AttendanceModel>>(
+              stream: isAdminOrMgr
+                  ? _attService.streamPendingOvertimeRecords(store.storeId)
+                  : const Stream.empty(),
+              builder: (context, otSnap) {
+                final pendingOt = otSnap.data ?? const <AttendanceModel>[];
+
+                return StreamBuilder<List<AttendanceModel>>(
+                  stream: isAdminOrMgr
+                      ? _attService.streamIncompletePastRecords(store.storeId)
+                      : const Stream.empty(),
+                  builder: (context, missSnap) {
+                    final missingOuts =
+                        missSnap.data ?? const <AttendanceModel>[];
+
+                    final alertCount = pendingOt.length +
+                        pendingDevices.length +
+                        missingOuts.length +
+                        birthdayStaff.length;
+
+                    return Scaffold(
+                      appBar: AppBar(
+                        title: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              store.storeName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0B5E58),
+                              ),
+                            ),
+                            Text(
+                              '${store.storeCode} • ${widget.employee.role.toUpperCase()} • $kAppVersion',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.black54),
+                            ),
+                          ],
+                        ),
+                        actions: [
+                          if (isAdminOrMgr)
+                            IconButton(
+                              tooltip: 'Store Alerts & Approvals',
+                              onPressed: () => _openNotificationsSheet(
+                                store: store,
+                                pendingOt: pendingOt,
+                                pendingDevices: pendingDevices,
+                                missingOuts: missingOuts,
+                                birthdayStaff: birthdayStaff,
+                                empByUid: empByUid,
+                              ),
+                              icon: Badge(
+                                isLabelVisible: alertCount > 0,
+                                label: Text('$alertCount'),
+                                child: const Icon(
+                                    Icons.notifications_none_rounded),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: 'Version Log ($kAppVersion)',
+                            icon: const Icon(Icons.info_outline_rounded),
+                            onPressed: () => _showVersionLog(context),
+                          ),
+                          IconButton(
+                            tooltip: 'Sign Out',
+                            icon: const Icon(Icons.logout_rounded),
+                            onPressed: widget.onSignOut,
+                          ),
+                        ],
+                      ),
+                      body: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 580),
+                          child: IndexedStack(index: safeIndex, children: pages),
+                        ),
+                      ),
+                      bottomNavigationBar: isAdminOrMgr
+                          ? NavigationBar(
+                              selectedIndex: safeIndex,
+                              onDestinationSelected: (i) =>
+                                  setState(() => _tabIndex = i),
+                              destinations: const [
+                                NavigationDestination(
+                                  icon: Icon(Icons.today_outlined),
+                                  selectedIcon: Icon(Icons.today_rounded),
+                                  label: 'Today',
+                                ),
+                                NavigationDestination(
+                                  icon: Icon(
+                                      Icons.account_balance_wallet_outlined),
+                                  selectedIcon:
+                                      Icon(Icons.account_balance_wallet_rounded),
+                                  label: 'Payroll',
+                                ),
+                                NavigationDestination(
+                                  icon: Icon(Icons.people_outline_rounded),
+                                  selectedIcon: Icon(Icons.people_rounded),
+                                  label: 'Staff',
+                                ),
+                                NavigationDestination(
+                                  icon: Icon(Icons.settings_outlined),
+                                  selectedIcon: Icon(Icons.settings_rounded),
+                                  label: 'Store & Shifts',
+                                ),
+                              ],
+                            )
+                          : null,
+                    );
+                  },
+                );
+              },
+            );
+          },
         );
       },
     );
