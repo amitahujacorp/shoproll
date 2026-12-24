@@ -41,7 +41,7 @@ class EmployeeModel {
   final String username;
   final String mobileNumber;
   final String? dateOfBirth; // YYYY-MM-DD
-  final String? photoBase64; // Compact JPEG data for instant avatar display
+  final String? photoBase64;
   final String role; // 'admin' | 'manager' | 'employee'
   final bool isTestAccount;
   final String shiftId;
@@ -63,6 +63,7 @@ class EmployeeModel {
   final String? leaveEndDate;
   final String? lastWorkingDate;
   final double compOffBalance;
+  final String? customAuthSecret;
   final List<SalaryRevision> salaryHistory;
 
   const EmployeeModel({
@@ -77,7 +78,7 @@ class EmployeeModel {
     this.role = 'employee',
     this.isTestAccount = false,
     this.shiftId = 'default',
-    required this.joinDate,
+    this.joinDate = '',
     this.weeklyPaidOffDay = 7,
     this.monthlyBaseSalary = 0.0,
     this.payrollDivisorOverride,
@@ -95,6 +96,7 @@ class EmployeeModel {
     this.leaveEndDate,
     this.lastWorkingDate,
     this.compOffBalance = 0.0,
+    this.customAuthSecret,
     this.salaryHistory = const [],
   });
 
@@ -114,9 +116,9 @@ class EmployeeModel {
     return EmployeeModel(
       uid: uid,
       storeId: (map['storeId'] ?? '').toString(),
-      storeCode: (map['storeCode'] ?? '').toString(),
+      storeCode: (map['storeCode'] ?? '').toString().toUpperCase(),
       fullName: (map['fullName'] ?? '').toString(),
-      username: (map['username'] ?? '').toString(),
+      username: (map['username'] ?? '').toString().toLowerCase(),
       mobileNumber: (map['mobileNumber'] ?? '').toString(),
       dateOfBirth: map['dateOfBirth']?.toString(),
       photoBase64: map['photoBase64']?.toString(),
@@ -143,6 +145,7 @@ class EmployeeModel {
       leaveEndDate: map['leaveEndDate']?.toString(),
       lastWorkingDate: map['lastWorkingDate']?.toString(),
       compOffBalance: _toDouble(map['compOffBalance'], 0.0),
+      customAuthSecret: map['customAuthSecret']?.toString(),
       salaryHistory: history,
     );
   }
@@ -150,7 +153,7 @@ class EmployeeModel {
   Map<String, dynamic> toMap() => {
         'uid': uid,
         'storeId': storeId,
-        'storeCode': storeCode,
+        'storeCode': storeCode.trim().toUpperCase(),
         'fullName': fullName.trim(),
         'username': username.trim().toLowerCase(),
         'mobileNumber': mobileNumber.trim(),
@@ -177,6 +180,7 @@ class EmployeeModel {
         'leaveEndDate': leaveEndDate,
         'lastWorkingDate': lastWorkingDate,
         'compOffBalance': compOffBalance,
+        'customAuthSecret': customAuthSecret,
         'salaryHistory': salaryHistory.map((e) => e.toMap()).toList(),
       };
 
