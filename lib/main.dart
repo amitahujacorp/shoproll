@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'firebase_options.dart';
 import 'models/attendance_model.dart';
 import 'models/employee_model.dart';
+import 'models/payroll_models.dart';
+import 'models/shift_model.dart';
 import 'models/store_model.dart';
 import 'screens/auth_screen.dart';
 import 'screens/payroll_screen.dart';
@@ -14,9 +16,10 @@ import 'screens/store_settings_screen.dart';
 import 'screens/today_floor_screen.dart';
 import 'services/attendance_service.dart';
 import 'services/auth_service.dart';
+import 'services/payroll_service.dart';
 import 'services/store_service.dart';
 
-const String kAppVersion = 'v0.5.6';
+const String kAppVersion = 'v0.5.7';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -174,8 +177,9 @@ class _SessionGateState extends State<SessionGate> {
     try {
       final savedUid = await _authService.getSavedSessionUserUid();
       final firebaseUser = FirebaseAuth.instance.currentUser;
-      final lookupUid =
-          (savedUid != null && savedUid.isNotEmpty) ? savedUid : firebaseUser?.uid;
+      final lookupUid = (savedUid != null && savedUid.isNotEmpty)
+          ? savedUid
+          : firebaseUser?.uid;
 
       if (lookupUid == null || lookupUid.isEmpty) {
         setState(() {
@@ -269,6 +273,259 @@ class _SessionGateState extends State<SessionGate> {
   }
 }
 
+class _EmployeeMyPayrollTab extends StatefulWidget {
+  final EmployeeModel employee;
+  final StoreModel store;
+
+  const _EmployeeMyPayrollTab({
+    required this.employee,
+    required this.store,
+  });
+
+  @override
+  State<_EmployeeMyPayrollTab> createState() => _EmployeeMyPayrollTabState();
+}
+
+class _EmployeeMyPayrollTabState extends State<_EmployeeMyPayrollTab> {
+  final PayrollService _payrollService = PayrollService();
+  final StoreService _storeService = StoreService();
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _revealAmounts = false;
+
+  String _money(double val) =>
+      _revealAmounts ? '₹${val.toStringAsFixed(0)}' : '₹••••';
+
+  @override
+  Widget build(BuildContext context) {
+    final monthKey = PayrollService.formatMonthKey(_selectedMonth);
+    final now = DateTime.now();
+    final isCurrentMonth =
+        _selectedMonth.year == now.year && _selectedMonth.month == now.month;
+
+    return StreamBuilder<List<ShiftModel>>(
+      stream: _storeService.streamShifts(widget.store.storeId),
+      builder: (context, shiftSnap) {
+        final shifts = shiftSnap.data ?? const <ShiftModel>[];
+        ShiftModel? myShift;
+        for (final s in shifts) {
+          if (s.shiftId == widget.employee.shiftId) {
+            myShift = s;
+            break;
+          }
+        }
+        myShift ??= shifts.isNotEmpty ? shifts.first : null;
+
+        return StreamBuilder<List<AttendanceModel>>(
+          stream: _payrollService.streamMonthlyAttendance(
+            widget.store.storeId,
+            monthKey,
+          ),
+          builder: (context, attSnap) {
+            return StreamBuilder<List<StaffTransactionModel>>(
+              stream: _payrollService.streamMonthlyTransactions(
+                widget.store.storeId,
+                monthKey,
+              ),
+              builder: (context, txSnap) {
+                return StreamBuilder<DayOverrideMap>(
+                  stream: _payrollService.streamMonthlyDayOverrides(
+                    widget.store.storeId,
+                    monthKey,
+                  ),
+                  builder: (context, ovSnap) {
+                    final monthTx = (txSnap.data ?? const [])
+                        .where((t) => t.uid == widget.employee.uid)
+                        .toList();
+                    final slip = _payrollService.calculateEmployeePayroll(
+                      store: widget.store,
+                      emp: widget.employee,
+                      shift: myShift,
+                      monthKey: monthKey,
+                      allAttendance: attSnap.data ?? const [],
+                      allTransactions: monthTx,
+                      dayOverrides: ovSnap.data ?? const {},
+                      includeLiveTodayShift: true,
+                    );
+
+                    return ListView(
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: Color(0xFFDCE5E2)),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(
+                                          Icons.chevron_left_rounded),
+                                      onPressed: () => setState(() {
+                                        _selectedMonth = DateTime(
+                                          _selectedMonth.year,
+                                          _selectedMonth.month - 1,
+                                        );
+                                      }),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        'My Payroll ($monthKey)',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                          Icons.chevron_right_rounded),
+                                      onPressed: isCurrentMonth
+                                          ? null
+                                          : () => setState(() {
+                                                _selectedMonth = DateTime(
+                                                  _selectedMonth.year,
+                                                  _selectedMonth.month + 1,
+                                                );
+                                              }),
+                                    ),
+                                    IconButton(
+                                      tooltip: _revealAmounts
+                                          ? 'Hide Amounts'
+                                          : 'Show Amounts',
+                                      icon: Icon(
+                                        _revealAmounts
+                                            ? Icons.visibility_off_rounded
+                                            : Icons.visibility_rounded,
+                                      ),
+                                      onPressed: () => setState(
+                                          () => _revealAmounts = !_revealAmounts),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE6F4F1),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Text(
+                                        'Estimated Net Payable',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                      Text(
+                                        _money(slip.netPayable),
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0B5E58),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 6,
+                                  children: [
+                                    Text('Present: ${slip.presentDays}'),
+                                    Text('Half: ${slip.halfDays}'),
+                                    Text('Paid Offs: ${slip.paidOffDays}'),
+                                    Text(
+                                        'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h'),
+                                    Text(
+                                        'Shortfall: ${slip.chargeableShortfallMinutes}m'),
+                                    Text('OT: ${slip.totalOvertimeMinutes}m'),
+                                  ],
+                                ),
+                                const Divider(height: 18),
+                                Text('Base Earned: ${_money(slip.earnedBasePay)}'),
+                                Text('OT + Off Pay: ${_money(slip.overtimePay + slip.weeklyOffExtraPay)}'),
+                                Text('Bonus / Adj+: ${_money(slip.bonusTotal)}'),
+                                Text('Advances: -${_money(slip.advanceTotal)}'),
+                                Text('Shortfall / Ded: -${_money(slip.shortfallPenalty + slip.deductionTotal)}'),
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  onPressed: () => _payrollService
+                                      .printOrDownloadPayslipPdf(
+                                    store: widget.store,
+                                    slip: slip,
+                                    empTransactions: monthTx,
+                                  ),
+                                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                                  label: const Text('Download PDF Payslip'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (monthTx.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Card(
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: Color(0xFFDCE5E2)),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Advances & Adjustments',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14),
+                                  ),
+                                  const Divider(),
+                                  for (final tx in monthTx)
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      dense: true,
+                                      title: Text(
+                                          '${tx.type.toUpperCase()} • ${AttendanceService.formatDateKeyWithDay(tx.date)}'),
+                                      subtitle: tx.remarks.isNotEmpty
+                                          ? Text(tx.remarks)
+                                          : null,
+                                      trailing: Text(
+                                        _money(tx.amount),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 class StoreDashboardShell extends StatefulWidget {
   final EmployeeModel employee;
   final StoreModel initialStore;
@@ -343,26 +600,14 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                   '• Check the top-bar Bell icon to adjust & approve Overtime or approve new staff phones.'),
               SizedBox(height: 12),
               Text(
-                '3. Monthly Payroll, Round-Off & Reports (Payroll Tab)',
+                '3. Monthly Payroll, Round-Off & Reports',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 4),
               Text(
-                  '• Late arrival + early departure minutes combine against Monthly Grace and deduct at the exact hourly rate.'),
+                  '• Staff check their own payslip privately in the "My Payroll" tab with a hide/show toggle.'),
               Text(
-                  '• Tap "Advance / Adjust" to log cash advances, bonuses, or 1-tap payroll round-offs with remarks.'),
-              Text(
-                  '• Use "Lock Month" to freeze finalized numbers, "Register PDF" for a full team sheet, or "CSV" for Excel/Sheets.'),
-              SizedBox(height: 12),
-              Text(
-                '4. Staff PIN Resets & Backups (Staff / Store Tabs)',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text(
-                  '• In Staff, tap the three-dot menu on any person to reset a forgotten PIN or unbind an old phone.'),
-              Text(
-                  '• In Store & Shifts, download a full .JSON backup anytime for Google Drive safekeeping.'),
+                  '• Admins/Managers use "Advance / Adjust", "Lock Month", "Register PDF", and "CSV" in Payroll.'),
             ],
           ),
         ),
@@ -387,30 +632,21 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                'v0.5.7 — Staff Payroll Privacy, Hourly Toggle & On-Hold Status',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text('• Moved employee payroll to a private My Payroll tab with hide/show toggle'),
+              Text('• Per-employee Hourly vs. Monthly salary selector'),
+              Text('• Open-ended On Hold status for staff with no fixed return date'),
+              Text('• Case-insensitive username lookup & extreme-late safeguard'),
+              SizedBox(height: 12),
+              Text(
                 'v0.5.6 — Unified Instant PIN Auth & Zero-Lockout Recovery',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
-              Text(
-                  '• Eliminated dual-password drift: Admin & Staff PIN resets take effect immediately on any device'),
-              Text('• Reliable session restoration across desktop & installed PWA'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.5 — Always-Visible @Username in Top Bar & Edit Profile',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Displays @username in the top AppBar on desktop & mobile'),
-              Text('• Shows read-only Login Username inside Edit Profile sheet'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.4 — Native CSV/JSON Downloads & In-App Quick-Start Guide',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text(
-                  '• Fixed CSV payroll export & JSON backup downloads for Excel / Google Sheets'),
-              Text('• Added built-in Quick-Start Help Guide (?) in top bar'),
+              Text('• Single-source PIN auth with Anonymous Firebase session'),
             ],
           ),
         ),
@@ -660,8 +896,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(
-                                      color: Colors.orange.shade300),
+                                  side: BorderSide(color: Colors.orange.shade300),
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
@@ -864,7 +1099,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
         final pages = <Widget>[
           TodayFloorScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
-            PayrollScreen(currentUser: widget.employee, store: store),
+            PayrollScreen(currentUser: widget.employee, store: store)
+          else
+            _EmployeeMyPayrollTab(employee: widget.employee, store: store),
           if (isAdminOrMgr)
             StaffScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
@@ -988,12 +1225,12 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                           child: IndexedStack(index: safeIndex, children: pages),
                         ),
                       ),
-                      bottomNavigationBar: isAdminOrMgr
-                          ? NavigationBar(
-                              selectedIndex: safeIndex,
-                              onDestinationSelected: (i) =>
-                                  setState(() => _tabIndex = i),
-                              destinations: const [
+                      bottomNavigationBar: NavigationBar(
+                        selectedIndex: safeIndex,
+                        onDestinationSelected: (i) =>
+                            setState(() => _tabIndex = i),
+                        destinations: isAdminOrMgr
+                            ? const [
                                 NavigationDestination(
                                   icon: Icon(Icons.today_outlined),
                                   selectedIcon: Icon(Icons.today_rounded),
@@ -1016,9 +1253,22 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                                   selectedIcon: Icon(Icons.settings_rounded),
                                   label: 'Store & Shifts',
                                 ),
+                              ]
+                            : const [
+                                NavigationDestination(
+                                  icon: Icon(Icons.today_outlined),
+                                  selectedIcon: Icon(Icons.today_rounded),
+                                  label: 'Today',
+                                ),
+                                NavigationDestination(
+                                  icon: Icon(
+                                      Icons.account_balance_wallet_outlined),
+                                  selectedIcon:
+                                      Icon(Icons.account_balance_wallet_rounded),
+                                  label: 'My Payroll',
+                                ),
                               ],
-                            )
-                          : null,
+                      ),
                     );
                   },
                 );
