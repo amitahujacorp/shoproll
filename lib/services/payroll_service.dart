@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -35,7 +37,7 @@ class PayrollService {
         .doc(storeId)
         .collection('transactions')
         .where('monthKey', isEqualTo: monthKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       final list = snap.docs
           .map((d) => StaffTransactionModel.fromMap(d.id, d.data()))
@@ -54,7 +56,7 @@ class PayrollService {
         .doc(storeId)
         .collection('attendance')
         .where('monthKey', isEqualTo: monthKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       return snap.docs
           .map((d) => AttendanceModel.fromMap(d.id, d.data()))
@@ -71,7 +73,7 @@ class PayrollService {
         .doc(storeId)
         .collection('day_overrides')
         .where('monthKey', isEqualTo: monthKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       final map = <String, ShopDayOverrideModel>{};
       for (final d in snap.docs) {
@@ -90,7 +92,7 @@ class PayrollService {
         .doc(storeId)
         .collection('payroll_snapshots')
         .doc(monthKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       if (!snap.exists || snap.data() == null) {
         return <String, MonthlyPayslipSummary>{};
@@ -234,7 +236,6 @@ class PayrollService {
 
     double credit = 0.0;
 
-    // 1. Early Closure Credit (if actual close < scheduled shift end)
     if (dayOverride.hasCustomClose && dayOverride.actualCloseHour != null) {
       final actualClose = DateTime(
         y,
@@ -253,7 +254,6 @@ class PayrollService {
       }
     }
 
-    // 2. Late Opening Credit (if actual open > scheduled shift start)
     if (dayOverride.hasLateOpen && dayOverride.actualOpenHour != null) {
       final actualOpen = DateTime(
         y,
@@ -308,6 +308,7 @@ class PayrollService {
     int approvedLeaves = 0;
     int absentDays = 0;
     int totalLateMins = 0;
+    int totalEarlyMins = 0;
     int totalOtMins = 0;
     int missingPunchOutCount = 0;
     double regularWorkedHours = 0.0;
@@ -319,6 +320,7 @@ class PayrollService {
     for (final a in empAtt) {
       recordedDates.add(a.date);
       totalLateMins += a.lateMinutes;
+      totalEarlyMins += a.earlyLeaveMinutes;
       totalOtMins += a.overtimeMinutes;
 
       final dateParts = a.date.split('-');
@@ -453,8 +455,8 @@ class PayrollService {
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
     double earnedBasePay = 0.0;
-    int chargeableLateMins = 0;
-    double latePenalty = 0.0;
+    int chargeableShortfallMins = 0;
+    double shortfallPenalty = 0.0;
 
     if (effectiveMode == 'hourly') {
       final creditedNonWorkHours =
@@ -464,14 +466,15 @@ class PayrollService {
       earnedBasePay =
           double.parse((totalHourlyBaseHours * hourlyBaseRate).toStringAsFixed(0));
     } else {
+      // Monthly Fixed Mode with Unified Shortfall Pool (Late + Early Out - Monthly Grace)
       earnedBasePay =
           double.parse((payableDays * perDayRate).toStringAsFixed(0));
-      chargeableLateMins =
-          (totalLateMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      final perMinuteRate =
-          standardShiftHours > 0 ? perDayRate / (standardShiftHours * 60.0) : 0.0;
-      latePenalty = double.parse(
-          (chargeableLateMins * perMinuteRate).toStringAsFixed(0));
+      final combinedShortfallMins = totalLateMins + totalEarlyMins;
+      chargeableShortfallMins =
+          (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
+      final perMinuteRate = hourlyBaseRate / 60.0;
+      shortfallPenalty = double.parse(
+          (chargeableShortfallMins * perMinuteRate).toStringAsFixed(0));
     }
 
     final effectiveExtraRate =
@@ -500,7 +503,7 @@ class PayrollService {
             weeklyOffExtraPay +
             overtimePay +
             bonusTotal -
-            latePenalty -
+            shortfallPenalty -
             advanceTotal -
             deductionTotal)
         .toStringAsFixed(0));
@@ -532,17 +535,179 @@ class PayrollService {
           double.parse(weeklyOffExtraHours.toStringAsFixed(1)),
       missingPunchOutCount: missingPunchOutCount,
       totalLateMinutes: totalLateMins,
+      totalEarlyLeaveMinutes: totalEarlyMins,
       graceMinutesAllowed: emp.monthlyGraceMinutes,
-      chargeableLateMinutes: chargeableLateMins,
+      chargeableShortfallMinutes: chargeableShortfallMins,
       totalOvertimeMinutes: totalOtMins,
       earnedBasePay: earnedBasePay,
       weeklyOffExtraPay: weeklyOffExtraPay,
       overtimePay: overtimePay,
       bonusTotal: bonusTotal,
-      latePenalty: latePenalty,
+      shortfallPenalty: shortfallPenalty,
       advanceTotal: advanceTotal,
       deductionTotal: deductionTotal,
       netPayable: netPayable,
+    );
+  }
+
+  Future<void> printMasterMonthlyRegisterPdf({
+    required StoreModel store,
+    required String monthKey,
+    required List<MonthlyPayslipSummary> slips,
+  }) async {
+    final doc = pw.Document();
+
+    double sumBase = 0;
+    double sumExtra = 0;
+    double sumBonus = 0;
+    double sumShortfall = 0;
+    double sumAdv = 0;
+    double sumNet = 0;
+    for (final s in slips) {
+      sumBase += s.earnedBasePay;
+      sumExtra += s.overtimePay + s.weeklyOffExtraPay;
+      sumBonus += s.bonusTotal;
+      sumShortfall += s.shortfallPenalty + s.deductionTotal;
+      sumAdv += s.advanceTotal;
+      sumNet += s.netPayable;
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(22),
+        build: (pw.Context ctx) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.teal900,
+                  borderRadius: pw.BorderRadius.circular(6),
+                ),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(
+                      '${store.storeName.toUpperCase()} — MONTHLY ATTENDANCE & PAYROLL REGISTER',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 13,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.Text(
+                      'Month: $monthKey',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 10),
+              pw.TableHelper.fromTextArray(
+                headerStyle: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 8.5,
+                  color: PdfColors.white,
+                ),
+                headerDecoration: const pw.BoxDecoration(color: PdfColors.teal800),
+                cellStyle: const pw.TextStyle(fontSize: 8.5),
+                headers: const [
+                  'Staff Name',
+                  'Mode',
+                  'Pres',
+                  'Half',
+                  'Offs',
+                  'Net Hrs',
+                  'Shortfall',
+                  'Base Earned',
+                  'OT + Off',
+                  'Bonus',
+                  'Shortfall/Ded',
+                  'Advance',
+                  'Net Payable',
+                ],
+                data: [
+                  for (final s in slips)
+                    [
+                      s.employeeName,
+                      s.payrollModeUsed.toUpperCase(),
+                      '${s.presentDays}',
+                      '${s.halfDays}',
+                      '${s.paidOffDays}',
+                      '${s.totalNetWorkedHours.toStringAsFixed(1)}h',
+                      '${s.chargeableShortfallMinutes}m',
+                      s.earnedBasePay.toStringAsFixed(0),
+                      (s.overtimePay + s.weeklyOffExtraPay).toStringAsFixed(0),
+                      s.bonusTotal.toStringAsFixed(0),
+                      (s.shortfallPenalty + s.deductionTotal).toStringAsFixed(0),
+                      s.advanceTotal.toStringAsFixed(0),
+                      'Rs. ${s.netPayable.toStringAsFixed(0)}',
+                    ],
+                  [
+                    'TOTAL (${slips.length})',
+                    '-',
+                    '-',
+                    '-',
+                    '-',
+                    '-',
+                    '-',
+                    sumBase.toStringAsFixed(0),
+                    sumExtra.toStringAsFixed(0),
+                    sumBonus.toStringAsFixed(0),
+                    sumShortfall.toStringAsFixed(0),
+                    sumAdv.toStringAsFixed(0),
+                    'Rs. ${sumNet.toStringAsFixed(0)}',
+                  ],
+                ],
+              ),
+              pw.Spacer(),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text('Generated by ShopRoll • ${store.storeName}',
+                      style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('Authorized Signatory',
+                      style: const pw.TextStyle(fontSize: 9)),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    await Printing.layoutPdf(
+      name: '${store.storeCode}_Master_Payroll_$monthKey.pdf',
+      onLayout: (PdfPageFormat format) async => doc.save(),
+    );
+  }
+
+  Future<void> shareMonthlyCsvExport({
+    required StoreModel store,
+    required String monthKey,
+    required List<MonthlyPayslipSummary> slips,
+  }) async {
+    final buf = StringBuffer();
+    buf.writeln(
+      'Staff Name,Username,Role,Mode,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Chargeable Shortfall Mins,OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus,Shortfall Penalty,Other Deductions,Advances,Net Payable',
+    );
+    for (final s in slips) {
+      final safeName = '"${s.employeeName.replaceAll('"', '""')}"';
+      buf.writeln(
+        '$safeName,${s.username},${s.role},${s.payrollModeUsed},${s.monthlyBaseSalary.toStringAsFixed(0)},${s.presentDays},${s.halfDays},${s.paidOffDays},${s.approvedLeaveDays},${s.absentDays},${s.totalNetWorkedHours.toStringAsFixed(1)},${s.totalLateMinutes},${s.totalEarlyLeaveMinutes},${s.chargeableShortfallMinutes},${s.totalOvertimeMinutes},${s.earnedBasePay.toStringAsFixed(0)},${s.weeklyOffExtraPay.toStringAsFixed(0)},${s.overtimePay.toStringAsFixed(0)},${s.bonusTotal.toStringAsFixed(0)},${s.shortfallPenalty.toStringAsFixed(0)},${s.deductionTotal.toStringAsFixed(0)},${s.advanceTotal.toStringAsFixed(0)},${s.netPayable.toStringAsFixed(0)}',
+      );
+    }
+
+    final bytes = Uint8List.fromList(utf8.encode(buf.toString()));
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: '${store.storeCode}_Payroll_$monthKey.csv',
     );
   }
 
@@ -564,7 +729,7 @@ class PayrollService {
               pw.Container(
                 padding: const pw.EdgeInsets.all(14),
                 decoration: pw.BoxDecoration(
-                  color: PdfColors.teal800,
+                  color: PdfColors.teal900,
                   borderRadius: pw.BorderRadius.circular(6),
                 ),
                 child: pw.Row(
@@ -664,7 +829,7 @@ class PayrollService {
                   'Paid Offs',
                   'Leaves',
                   'Net Hrs',
-                  'Off Extra Hrs',
+                  'Shortfall (Late+Early)',
                   'OT Mins',
                 ],
                 data: [
@@ -674,7 +839,7 @@ class PayrollService {
                     '${slip.paidOffDays}',
                     '${slip.approvedLeaveDays}',
                     '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                    '${slip.weeklyOffExtraHours.toStringAsFixed(1)}h',
+                    '${slip.chargeableShortfallMinutes}m (of ${slip.totalShortfallMinutes}m)',
                     '${slip.totalOvertimeMinutes}m',
                   ],
                 ],
@@ -699,8 +864,8 @@ class PayrollService {
                   [
                     'Weekly Off Extra Work',
                     slip.weeklyOffExtraPay.toStringAsFixed(0),
-                    'Excess Late Deduction',
-                    slip.latePenalty.toStringAsFixed(0),
+                    'Shortfall Deduction (${slip.chargeableShortfallMinutes}m)',
+                    slip.shortfallPenalty.toStringAsFixed(0),
                   ],
                   [
                     'Overtime + Bonuses',
