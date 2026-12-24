@@ -16,22 +16,29 @@ class ShiftModel {
     this.startMinute = 0,
     this.endHour = 21,
     this.endMinute = 0,
-    this.dailyGraceMinutes = 10,
-    this.minHalfDayHours = 4.5,
-    this.minFullDayHours = 8.5,
+    this.dailyGraceMinutes = 0,
+    this.minHalfDayHours = 5.5,
+    this.minFullDayHours = 11.0,
   });
+
+  String get formattedWindow =>
+      '${_fmt24(startHour, startMinute)} – ${_fmt24(endHour, endMinute)}';
+
+  static String _fmt24(int h, int m) {
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+  }
 
   factory ShiftModel.fromMap(String id, Map<String, dynamic> map) {
     return ShiftModel(
       shiftId: id,
       name: (map['name'] ?? 'Regular Shift').toString(),
-      startHour: _toInt(map['startHour'], 10).clamp(0, 23),
-      startMinute: _toInt(map['startMinute'], 0).clamp(0, 59),
-      endHour: _toInt(map['endHour'], 21).clamp(0, 23),
-      endMinute: _toInt(map['endMinute'], 0).clamp(0, 59),
-      dailyGraceMinutes: _toInt(map['dailyGraceMinutes'], 10).clamp(0, 120),
-      minHalfDayHours: _toDouble(map['minHalfDayHours'], 4.5),
-      minFullDayHours: _toDouble(map['minFullDayHours'], 8.5),
+      startHour: _toInt(map['startHour'], 10),
+      startMinute: _toInt(map['startMinute'], 0),
+      endHour: _toInt(map['endHour'], 21),
+      endMinute: _toInt(map['endMinute'], 0),
+      dailyGraceMinutes: _toInt(map['dailyGraceMinutes'], 0),
+      minHalfDayHours: _toDouble(map['minHalfDayHours'], 5.5),
+      minFullDayHours: _toDouble(map['minFullDayHours'], 11.0),
     );
   }
 
@@ -46,16 +53,6 @@ class ShiftModel {
         'minHalfDayHours': minHalfDayHours,
         'minFullDayHours': minFullDayHours,
       };
-
-  String get formattedWindow {
-    String fmt(int h, int m) {
-      final period = h >= 12 ? 'PM' : 'AM';
-      final hour12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
-      return '${hour12.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')} $period';
-    }
-
-    return '${fmt(startHour, startMinute)} – ${fmt(endHour, endMinute)}';
-  }
 
   static int _toInt(dynamic val, int fallback) {
     if (val is num) return val.toInt();
