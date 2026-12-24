@@ -40,7 +40,7 @@ class _StaffScreenState extends State<StaffScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -179,7 +179,7 @@ class _StaffScreenState extends State<StaffScreen> {
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: Colors.teal.shade700,
+                  color: const Color(0xFF0B5E58),
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
@@ -246,7 +246,7 @@ class _StaffScreenState extends State<StaffScreen> {
             final filtered = _applyFilters(allStaff);
 
             return Scaffold(
-              backgroundColor: const Color(0xFFF4F7F6),
+              backgroundColor: Colors.transparent,
               floatingActionButton: _canManageStaff
                   ? FloatingActionButton.extended(
                       onPressed: () => _openAddStaffSheet(shifts),
@@ -291,8 +291,13 @@ class _StaffScreenState extends State<StaffScreen> {
 
   Widget _buildSearchAndFilterBar(int totalCount, int pendingCount) {
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFDCE5E2)),
+      ),
       child: Column(
         children: [
           TextField(
@@ -347,7 +352,7 @@ class _StaffScreenState extends State<StaffScreen> {
 
   Widget _buildPendingDevicesBanner(List<EmployeeModel> pending) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.orange.shade50,
@@ -419,8 +424,8 @@ class _StaffScreenState extends State<StaffScreen> {
     final hasPendingDevice =
         emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
 
-    Color roleColor = Colors.teal;
-    if (emp.role == 'admin') roleColor = Colors.indigo;
+    Color roleColor = const Color(0xFF0B5E58);
+    if (emp.role == 'admin') roleColor = const Color(0xFF1E3A5F);
     if (emp.role == 'manager') roleColor = Colors.deepPurple;
 
     String statusLabel = emp.status.toUpperCase();
@@ -428,8 +433,12 @@ class _StaffScreenState extends State<StaffScreen> {
     if (emp.status == 'long_leave') statusLabel = 'LONG LEAVE';
 
     return Card(
+      elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -478,6 +487,8 @@ class _StaffScreenState extends State<StaffScreen> {
                         _captureOrPickPhoto(emp);
                       } else if (action == 'edit') {
                         _openEditStaffSheet(emp, allShifts);
+                      } else if (action == 'reset_pin') {
+                        _openResetPinDialog(emp);
                       } else if (action == 'revision') {
                         _openSalaryRevisionDialog(emp);
                       } else if (action == 'unbind') {
@@ -505,6 +516,17 @@ class _StaffScreenState extends State<StaffScreen> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
+                      if (_isAdmin)
+                        const PopupMenuItem(
+                          value: 'reset_pin',
+                          child: ListTile(
+                            leading: Icon(Icons.password_rounded,
+                                color: Color(0xFF1E3A5F)),
+                            title: Text('Reset Login PIN'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
                       if (_isAdmin)
                         const PopupMenuItem(
                           value: 'revision',
@@ -593,7 +615,7 @@ class _StaffScreenState extends State<StaffScreen> {
                               ? 'Pending Approval'
                               : 'Not Bound Yet')),
                   color: hasBoundDevice || emp.role == 'admin'
-                      ? Colors.teal.shade700
+                      ? const Color(0xFF15803D)
                       : (hasPendingDevice
                           ? Colors.orange.shade800
                           : Colors.black54),
@@ -632,6 +654,92 @@ class _StaffScreenState extends State<StaffScreen> {
         const SizedBox(width: 4),
         Text(text, style: TextStyle(fontSize: 12, color: color)),
       ],
+    );
+  }
+
+  void _openResetPinDialog(EmployeeModel emp) {
+    final pinCtrl = TextEditingController();
+    bool alsoUnbind = false;
+    bool saving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Expanded(child: Text('Reset PIN — ${emp.fullName}')),
+              IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Set a new 4–6 digit login PIN for @${emp.username}.',
+                style: const TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'New 4–6 Digit PIN *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (emp.role != 'admin') ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: alsoUnbind,
+                  title: const Text(
+                    'Also unbind old phone (if signing in on a new phone)',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) =>
+                      setDialogState(() => alsoUnbind = v ?? false),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() => saving = true);
+                      final err = await _authService.resetStaffPin(
+                        emp: emp,
+                        newPin: pinCtrl.text,
+                        alsoUnbindDevice: alsoUnbind,
+                      );
+                      if (!ctx.mounted) return;
+                      setDialogState(() => saving = false);
+                      if (err != null) {
+                        _toast(err, isError: true);
+                      } else {
+                        Navigator.of(ctx).pop();
+                        _toast('PIN reset for ${emp.fullName}!');
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save New PIN'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1538,6 +1646,7 @@ class _StaffScreenState extends State<StaffScreen> {
                                       ? _formatDate(lastWorkDateObj)
                                       : null,
                                   compOffBalance: emp.compOffBalance,
+                                  customAuthSecret: emp.customAuthSecret,
                                   salaryHistory: emp.salaryHistory,
                                 );
                                 await _storeService
