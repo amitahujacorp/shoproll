@@ -37,8 +37,28 @@ class StoreService {
     });
   }
 
+  double computeAutoOtRate({
+    required double monthlySalary,
+    required String divisorMode,
+    required ShiftModel? shift,
+  }) {
+    if (monthlySalary <= 0) return 0.0;
+    final divisor = divisorMode == 'working_days' ? 26.0 : 30.0;
+    double shiftHours = 11.0;
+    if (shift != null) {
+      final startMins = shift.startHour * 60 + shift.startMinute;
+      int endMins = shift.endHour * 60 + shift.endMinute;
+      if (endMins <= startMins) endMins += 24 * 60;
+      final diffHours = (endMins - startMins) / 60.0;
+      if (diffHours > 0) shiftHours = diffHours;
+    }
+    final raw = monthlySalary / divisor / shiftHours;
+    return double.parse(raw.toStringAsFixed(1));
+  }
+
   Future<void> updateStoreSettings(StoreModel store) async {
     await _db.collection('stores').doc(store.storeId).update(store.toMap());
+    await _recalculateAutoOtForStore(store.storeId, store.payrollDivisorMode);
   }
 
   Future<void> approvePendingDevice(EmployeeModel emp) async {
@@ -70,6 +90,7 @@ class StoreService {
   Future<void> updateEmployeeProfile(EmployeeModel emp) async {
     await _db.collection('users').doc(emp.uid).update(emp.toMap());
   }
+
   Future<void> updateEmployeePhoto(String uid, String? photoBase64) async {
     await _db.collection('users').doc(uid).update({
       'photoBase64': photoBase64,
@@ -97,6 +118,80 @@ class StoreService {
         .collection('shifts')
         .doc(shift.shiftId)
         .set(shift.toMap());
+
+    final storeSnap = await _db.collection('stores').doc(storeId).get();
+    final divisorMode =
+        (storeSnap.data()?['payrollDivisorMode'] ?? 'fixed_30').toString();
+
+    final empSnap = await _db
+        .collection('users')
+        .where('storeId', isEqualTo: storeId)
+        .get();
+
+    final batch = _db.batch();
+    bool hasUpdates = false;
+
+    for (final doc in empSnap.docs) {
+      final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      if (emp.shiftId == shift.shiftId && emp.otRateMode == 'auto') {
+        final newOt = computeAutoOtRate(
+          monthlySalary: emp.monthlyBaseSalary,
+          divisorMode: divisorMode,
+          shift: shift,
+        );
+        if (newOt != emp.otHourlyRate) {
+          batch.update(doc.reference, {'otHourlyRate': newOt});
+          hasUpdates = true;
+        }
+      }
+    }
+
+    if (hasUpdates) {
+      await batch.commit();
+    }
+  }
+
+  Future<void> _recalculateAutoOtForStore(
+    String storeId,
+    String divisorMode,
+  ) async {
+    final shiftSnap = await _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('shifts')
+        .get();
+    final shiftMap = <String, ShiftModel>{
+      for (final d in shiftSnap.docs) d.id: ShiftModel.fromMap(d.id, d.data()),
+    };
+
+    final empSnap = await _db
+        .collection('users')
+        .where('storeId', isEqualTo: storeId)
+        .get();
+
+    final batch = _db.batch();
+    bool hasUpdates = false;
+
+    for (final doc in empSnap.docs) {
+      final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      if (emp.otRateMode == 'auto') {
+        final shift = shiftMap[emp.shiftId] ??
+            (shiftMap.isNotEmpty ? shiftMap.values.first : null);
+        final newOt = computeAutoOtRate(
+          monthlySalary: emp.monthlyBaseSalary,
+          divisorMode: divisorMode,
+          shift: shift,
+        );
+        if (newOt != emp.otHourlyRate) {
+          batch.update(doc.reference, {'otHourlyRate': newOt});
+          hasUpdates = true;
+        }
+      }
+    }
+
+    if (hasUpdates) {
+      await batch.commit();
+    }
   }
 
   Future<void> deleteShift(String storeId, String shiftId) async {
