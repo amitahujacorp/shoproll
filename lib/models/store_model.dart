@@ -14,20 +14,21 @@ class StoreModel {
   final int otBufferMinutes;
   final int defaultMonthlyGraceMinutes;
   final String payrollType; // 'monthly' | 'hourly'
-  final String? pendingPayrollType; // 'monthly' | 'hourly'
-  final String? pendingPayrollEffectiveMonth; // YYYY-MM (1st of next month)
+  final String? pendingPayrollType; // 'monthly' | 'hourly' | null
+  final String? pendingPayrollEffectiveMonth; // 'YYYY-MM'
   final String payrollDivisorMode; // 'fixed_30' | 'calendar_days' | 'working_days'
   final int defaultWeeklyPaidOffDay; // 1=Mon..7=Sun, 0=None
   final bool allowManagerTransactions;
   final bool allowManagerPunchEdits;
+  final bool requireOvertimeApproval;
 
   const StoreModel({
     required this.storeId,
     required this.storeCode,
     required this.storeName,
     this.address = '',
-    required this.ownerName,
-    required this.ownerUid,
+    this.ownerName = '',
+    this.ownerUid = '',
     this.contactNumber = '',
     this.latitude = 23.8388,
     this.longitude = 78.7378,
@@ -43,10 +44,12 @@ class StoreModel {
     this.defaultWeeklyPaidOffDay = 7,
     this.allowManagerTransactions = true,
     this.allowManagerPunchEdits = true,
+    this.requireOvertimeApproval = true,
   });
 
   String effectivePayrollTypeForMonth(String monthKey) {
     if (pendingPayrollType != null &&
+        pendingPayrollType!.isNotEmpty &&
         pendingPayrollEffectiveMonth != null &&
         pendingPayrollEffectiveMonth!.isNotEmpty &&
         monthKey.compareTo(pendingPayrollEffectiveMonth!) >= 0) {
@@ -59,7 +62,7 @@ class StoreModel {
     return StoreModel(
       storeId: id,
       storeCode: (map['storeCode'] ?? '').toString().toUpperCase(),
-      storeName: (map['storeName'] ?? 'Unnamed Store').toString(),
+      storeName: (map['storeName'] ?? 'My Store').toString(),
       address: (map['address'] ?? '').toString(),
       ownerName: (map['ownerName'] ?? '').toString(),
       ownerUid: (map['ownerUid'] ?? '').toString(),
@@ -76,16 +79,17 @@ class StoreModel {
       pendingPayrollType: map['pendingPayrollType']?.toString(),
       pendingPayrollEffectiveMonth:
           map['pendingPayrollEffectiveMonth']?.toString(),
-      payrollDivisorMode:
-          (map['payrollDivisorMode'] ?? 'fixed_30').toString(),
+      payrollDivisorMode: (map['payrollDivisorMode'] ?? 'fixed_30').toString(),
       defaultWeeklyPaidOffDay: _toInt(map['defaultWeeklyPaidOffDay'], 7),
-      allowManagerTransactions: map['allowManagerTransactions'] ?? true,
-      allowManagerPunchEdits: map['allowManagerPunchEdits'] ?? true,
+      allowManagerTransactions: map['allowManagerTransactions'] != false,
+      allowManagerPunchEdits: map['allowManagerPunchEdits'] != false,
+      requireOvertimeApproval: map['requireOvertimeApproval'] != false,
     );
   }
 
   Map<String, dynamic> toMap({String? setupKey}) {
     final data = <String, dynamic>{
+      'storeId': storeId,
       'storeCode': storeCode.trim().toUpperCase(),
       'storeName': storeName.trim(),
       'address': address.trim(),
@@ -106,8 +110,9 @@ class StoreModel {
       'defaultWeeklyPaidOffDay': defaultWeeklyPaidOffDay,
       'allowManagerTransactions': allowManagerTransactions,
       'allowManagerPunchEdits': allowManagerPunchEdits,
+      'requireOvertimeApproval': requireOvertimeApproval,
     };
-    if (setupKey != null && setupKey.isNotEmpty) {
+    if (setupKey != null) {
       data['setupKey'] = setupKey;
     }
     return data;
