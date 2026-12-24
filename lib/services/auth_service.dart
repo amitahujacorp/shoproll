@@ -1,11 +1,10 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../firebase_options.dart';
 import '../models/employee_model.dart';
+import '../models/payroll_models.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 
@@ -24,294 +23,274 @@ class AuthResult {
 }
 
 class AuthService {
-  static const String kMasterSetupKey = 'SHOPROLL-2026-ADMIN';
-  static const String _kDeviceIdPrefKey = 'shoproll_bound_device_uuid_v1';
-
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  String buildSyntheticEmail(String storeCode, String username) {
-    final cleanStore =
-        storeCode.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final cleanUser =
-        username.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '');
-    return '${cleanStore}_$cleanUser@shoproll.app';
-  }
-
-  String buildSyntheticPassword(String pin) {
-    return 'SR_PIN_${pin.trim()}_#2026';
-  }
+  static const String _deviceIdKey = 'shoproll_device_uuid_v1';
+  static const String _activeUserUidKey = 'shoproll_active_user_uid_v1';
+  static const String masterSetupKey = 'SHOPROLL-2026-ADMIN';
 
   Future<String> getOrCreateDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    final existing = prefs.getString(_kDeviceIdPrefKey);
+    String? existing = prefs.getString(_deviceIdKey);
     if (existing != null && existing.isNotEmpty) {
       return existing;
     }
     final rand = Random.secure();
-    final hex = List.generate(
-      16,
-      (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-    final newId = 'dev_$hex';
-    await prefs.setString(_kDeviceIdPrefKey, newId);
-    return newId;
+    final chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    final code =
+        List.generate(24, (_) => chars[rand.nextInt(chars.length)]).join();
+    final generated = 'dev_$code';
+    await prefs.setString(_deviceIdKey, generated);
+    return generated;
   }
 
-  String detectDeviceLabel() {
+  Future<String?> getSavedSessionUserUid() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_activeUserUidKey);
+  }
+
+  Future<void> _saveSessionUserUid(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_activeUserUidKey, uid);
+  }
+
+  Future<void> _clearSessionUserUid() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_activeUserUidKey);
+  }
+
+  String getDeviceLabel() {
     if (kIsWeb) {
-      return 'Mobile Web Browser';
+      return 'Web Browser (${defaultTargetPlatform.name.toUpperCase()})';
     }
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return 'Android Phone';
-      case TargetPlatform.iOS:
-        return 'iPhone';
-      default:
-        return 'Store Terminal';
-    }
+    return '${defaultTargetPlatform.name.toUpperCase()} App';
   }
 
-  Future<AuthResult> registerStoreWithAdmin({
+  Future<void> _ensureFirebaseSession() async {
+    if (_auth.currentUser != null) return;
+    await _auth.signInAnonymously();
+  }
+
+  Future<AuthResult> registerStoreAndAdmin({
     required String setupKey,
     required String storeName,
     required String storeCode,
+    required String address,
+    required double latitude,
+    required double longitude,
     required String ownerName,
-    required String adminUsername,
-    required String adminPin,
-    String contactNumber = '',
-    String address = '',
+    required String username,
+    required String mobileNumber,
+    required String pin,
+    required String payrollType,
+    required int shiftStartHour,
+    required int shiftStartMinute,
+    required int shiftEndHour,
+    required int shiftEndMinute,
   }) async {
-    if (setupKey.trim() != kMasterSetupKey) {
-      return const AuthResult(
-        success: false,
-        message: 'Invalid Master Setup Key. Contact system owner.',
-      );
-    }
-
-    final normalizedCode = storeCode.trim().toUpperCase();
-    final normalizedUser = adminUsername.trim().toLowerCase();
-    if (normalizedCode.length < 3 || normalizedUser.length < 2) {
-      return const AuthResult(
-        success: false,
-        message: 'Store Code (min 3 chars) and Username (min 2 chars) required.',
-      );
-    }
-    if (adminPin.trim().length < 4) {
-      return const AuthResult(
-        success: false,
-        message: 'PIN must be at least 4 digits.',
-      );
-    }
-
     try {
-      final existingStore = await _db
-          .collection('stores')
-          .where('storeCode', isEqualTo: normalizedCode)
-          .limit(1)
-          .get();
-      if (existingStore.docs.isNotEmpty) {
-        return AuthResult(
+      if (setupKey.trim() != masterSetupKey) {
+        return const AuthResult(
           success: false,
-          message: 'Store Code "$normalizedCode" is already taken.',
+          message: 'Invalid Master Setup Key. Contact system administrator.',
         );
       }
 
-      final email = buildSyntheticEmail(normalizedCode, normalizedUser);
-      final password = buildSyntheticPassword(adminPin);
-      final cred = await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      final uid = cred.user!.uid;
-      final deviceId = await getOrCreateDeviceId();
+      final cleanCode = storeCode.trim().toUpperCase();
+      final cleanUser = username.trim().toLowerCase();
+      final cleanPin = pin.trim();
+
+      if (cleanCode.length < 3 || cleanUser.length < 3) {
+        return const AuthResult(
+          success: false,
+          message: 'Store Code and Username must be at least 3 characters.',
+        );
+      }
+
+      if (cleanPin.length < 4 || cleanPin.length > 6) {
+        return const AuthResult(
+          success: false,
+          message: 'PIN must be 4 to 6 digits.',
+        );
+      }
+
+      final existingStores = await _db
+          .collection('stores')
+          .where('storeCode', isEqualTo: cleanCode)
+          .limit(1)
+          .get();
+
+      if (existingStores.docs.isNotEmpty) {
+        return AuthResult(
+          success: false,
+          message: 'Store Code "$cleanCode" is already taken. Choose another.',
+        );
+      }
+
+      await _ensureFirebaseSession();
 
       final storeDoc = _db.collection('stores').doc();
+      final userDoc = _db.collection('users').doc();
+      final uid = userDoc.id;
+      final deviceId = await getOrCreateDeviceId();
+
       final store = StoreModel(
         storeId: storeDoc.id,
-        storeCode: normalizedCode,
+        storeCode: cleanCode,
         storeName: storeName.trim(),
         address: address.trim(),
         ownerName: ownerName.trim(),
         ownerUid: uid,
-        contactNumber: contactNumber.trim(),
+        contactNumber: mobileNumber.trim(),
+        latitude: latitude,
+        longitude: longitude,
+        payrollType: payrollType,
       );
 
-      final defaultShift = const ShiftModel(
+      final defaultShift = ShiftModel(
         shiftId: 'default',
         name: 'Regular Store Shift',
+        startHour: shiftStartHour,
+        startMinute: shiftStartMinute,
+        endHour: shiftEndHour,
+        endMinute: shiftEndMinute,
       );
-
-      final now = DateTime.now();
-      final todayStr =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
       final adminEmployee = EmployeeModel(
         uid: uid,
         storeId: storeDoc.id,
-        storeCode: normalizedCode,
+        storeCode: cleanCode,
         fullName: ownerName.trim(),
-        username: normalizedUser,
-        mobileNumber: contactNumber.trim(),
+        username: cleanUser,
+        mobileNumber: mobileNumber.trim(),
         role: 'admin',
         shiftId: 'default',
-        joinDate: todayStr,
+        joinDate: _todayDateString(),
         boundDeviceId: deviceId,
-        boundDeviceLabel: detectDeviceLabel(),
-        customAuthSecret: adminPin.trim(),
-        salaryHistory: const [],
+        boundDeviceLabel: getDeviceLabel(),
+        customAuthSecret: cleanPin,
       );
 
       final batch = _db.batch();
-      batch.set(storeDoc, store.toMap(setupKey: kMasterSetupKey));
+      batch.set(storeDoc, store.toMap(setupKey: setupKey.trim()));
       batch.set(
         storeDoc.collection('shifts').doc('default'),
         defaultShift.toMap(),
       );
-      batch.set(_db.collection('users').doc(uid), adminEmployee.toMap());
+      batch.set(userDoc, adminEmployee.toMap());
       await batch.commit();
+
+      await _saveSessionUserUid(uid);
 
       return AuthResult(
         success: true,
-        message: 'Store "$storeName" created successfully!',
+        message: 'Store registered! Welcome, ${adminEmployee.fullName}.',
         employee: adminEmployee,
         store: store,
-      );
-    } on FirebaseAuthException catch (e) {
-      return AuthResult(
-        success: false,
-        message: e.message ?? 'Authentication error (${e.code}).',
       );
     } catch (e) {
       return AuthResult(
         success: false,
-        message: 'Could not register store: $e',
+        message: 'Registration failed: $e',
       );
     }
   }
 
-  Future<AuthResult> signInEmployee({
+  Future<AuthResult> signIn({
     required String storeCode,
     required String username,
     required String pin,
   }) async {
-    final normalizedCode = storeCode.trim().toUpperCase();
-    final normalizedUser = username.trim().toLowerCase();
-    final enteredPin = pin.trim();
-
-    if (normalizedCode.isEmpty || normalizedUser.isEmpty || enteredPin.isEmpty) {
-      return const AuthResult(
-        success: false,
-        message: 'Please enter Store Code, Username, and PIN.',
-      );
-    }
-
     try {
-      final email = buildSyntheticEmail(normalizedCode, normalizedUser);
+      final cleanCode = storeCode.trim().toUpperCase();
+      final cleanUser = username.trim().toLowerCase();
+      final cleanPin = pin.trim();
+
+      if (cleanCode.isEmpty || cleanUser.isEmpty || cleanPin.isEmpty) {
+        return const AuthResult(
+          success: false,
+          message: 'Please enter Store Code, Username, and PIN.',
+        );
+      }
+
       final userQuery = await _db
           .collection('users')
-          .where('storeCode', isEqualTo: normalizedCode)
-          .where('username', isEqualTo: normalizedUser)
+          .where('storeCode', isEqualTo: cleanCode)
+          .where('username', isEqualTo: cleanUser)
           .limit(1)
           .get();
 
       if (userQuery.docs.isEmpty) {
-        return const AuthResult(
-          success: false,
-          message: 'Account not found. Check Store Code and Username.',
-        );
-      }
-
-      final docSnap = userQuery.docs.first;
-      final empData = docSnap.data();
-      final customSecret = empData['customAuthSecret']?.toString();
-
-      String authPasswordToUse = buildSyntheticPassword(enteredPin);
-      if (customSecret != null && customSecret.isNotEmpty) {
-        // User has a custom PIN set via Admin Reset or Admin Recovery
-        if (enteredPin != customSecret) {
-          return const AuthResult(
-            success: false,
-            message: 'Incorrect PIN. Ask Admin to reset if forgotten.',
-          );
-        }
-        final legacyOrigin = empData['legacyPin']?.toString();
-        authPasswordToUse = buildSyntheticPassword(
-          (legacyOrigin != null && legacyOrigin.isNotEmpty)
-              ? legacyOrigin
-              : enteredPin,
-        );
-      }
-
-      UserCredential cred;
-      try {
-        cred = await _auth.signInWithEmailAndPassword(
-          email: email,
-          password: authPasswordToUse,
-        );
-      } on FirebaseAuthException {
-        return const AuthResult(
-          success: false,
-          message: 'Incorrect PIN or credentials. Ask Admin if forgotten.',
-        );
-      }
-
-      final uid = cred.user!.uid;
-      final freshSnap = await _db.collection('users').doc(uid).get();
-      if (!freshSnap.exists || freshSnap.data() == null) {
-        await _auth.signOut();
-        return const AuthResult(
-          success: false,
-          message: 'Staff profile missing. Contact your Store Admin.',
-        );
-      }
-
-      final emp = EmployeeModel.fromMap(uid, freshSnap.data()!);
-      if (emp.status != 'active') {
-        await _auth.signOut();
         return AuthResult(
           success: false,
           message:
-              'Account is marked "${emp.status}". Contact your Store Admin.',
+              'User "@$cleanUser" not found in store "$cleanCode". Check spelling.',
         );
       }
 
-      final currentDeviceId = await getOrCreateDeviceId();
-      final currentDeviceLabel = detectDeviceLabel();
+      final doc = userQuery.docs.first;
+      final emp = EmployeeModel.fromMap(doc.id, doc.data());
 
-      // Admin can log in from any device (phone, laptop, new mobile)
+      if (emp.customAuthSecret.trim() != cleanPin) {
+        return const AuthResult(
+          success: false,
+          message:
+              'Incorrect PIN. Tap "Forgot Admin PIN?" (for Admin) or ask Admin/Manager to reset your PIN.',
+        );
+      }
+
+      if (emp.status != 'active') {
+        return AuthResult(
+          success: false,
+          message:
+              'Account status is "${emp.status.toUpperCase()}". Contact Store Admin.',
+        );
+      }
+
+      await _ensureFirebaseSession();
+
+      final currentDeviceId = await getOrCreateDeviceId();
+      final currentDeviceLabel = getDeviceLabel();
+
       if (emp.role != 'admin') {
         if (emp.boundDeviceId == null || emp.boundDeviceId!.isEmpty) {
-          await _db.collection('users').doc(uid).update({
+          if (emp.pendingDeviceId == currentDeviceId) {
+            return const AuthResult(
+              success: false,
+              message:
+                  'Phone approval is still pending. Ask your Admin or Manager to tap Approve in the Bell menu.',
+            );
+          }
+          await _db.collection('users').doc(emp.uid).update({
             'pendingDeviceId': currentDeviceId,
             'pendingDeviceLabel': currentDeviceLabel,
           });
-          await _auth.signOut();
           return const AuthResult(
             success: false,
             message:
-                'Device approval requested! Ask your Admin or Manager to approve this phone in Staff settings, then sign in again.',
+                'New phone detected! Approval requested—ask your Admin or Manager to approve in the Bell menu, then tap Sign In again.',
           );
         } else if (emp.boundDeviceId != currentDeviceId) {
-          await _auth.signOut();
-          return const AuthResult(
+          return AuthResult(
             success: false,
             message:
-                'This account is locked to another phone. Ask your Admin to unbind your old phone first.',
+                'Account is locked to another phone (${emp.boundDeviceLabel ?? "Registered Device"}). Ask Admin to unbind old phone.',
           );
         }
       }
 
       final storeSnap = await _db.collection('stores').doc(emp.storeId).get();
       if (!storeSnap.exists || storeSnap.data() == null) {
-        await _auth.signOut();
         return const AuthResult(
           success: false,
-          message: 'Store record not found.',
+          message: 'Store profile not found.',
         );
       }
 
       final store = StoreModel.fromMap(emp.storeId, storeSnap.data()!);
+      await _saveSessionUserUid(emp.uid);
+
       return AuthResult(
         success: true,
         message: 'Welcome back, ${emp.fullName}!',
@@ -321,8 +300,53 @@ class AuthService {
     } catch (e) {
       return AuthResult(
         success: false,
-        message: 'Sign in failed: $e',
+        message: 'Sign in error: $e',
       );
+    }
+  }
+
+  Future<String?> resetAdminPinWithMasterKey({
+    required String storeCode,
+    required String username,
+    required String setupKey,
+    required String newPin,
+  }) async {
+    try {
+      if (setupKey.trim() != masterSetupKey) {
+        return 'Invalid Master Setup Key.';
+      }
+      final cleanCode = storeCode.trim().toUpperCase();
+      final cleanUser = username.trim().toLowerCase();
+      final cleanPin = newPin.trim();
+      if (cleanPin.length < 4 || cleanPin.length > 6) {
+        return 'New PIN must be 4 to 6 digits.';
+      }
+
+      final userQuery = await _db
+          .collection('users')
+          .where('storeCode', isEqualTo: cleanCode)
+          .where('username', isEqualTo: cleanUser)
+          .limit(1)
+          .get();
+
+      if (userQuery.docs.isEmpty) {
+        return 'Admin user "@$cleanUser" not found in store "$cleanCode".';
+      }
+
+      final doc = userQuery.docs.first;
+      final emp = EmployeeModel.fromMap(doc.id, doc.data());
+      if (emp.role != 'admin') {
+        return 'Master key recovery is only allowed for Admin accounts.';
+      }
+
+      await _db.collection('users').doc(emp.uid).update({
+        'customAuthSecret': cleanPin,
+        'status': 'active',
+      });
+
+      return null;
+    } catch (e) {
+      return 'Admin PIN reset failed: $e';
     }
   }
 
@@ -331,25 +355,15 @@ class AuthService {
     required String newPin,
     bool alsoUnbindDevice = false,
   }) async {
-    if (newPin.trim().length < 4) {
-      return 'New PIN must be 4 to 6 digits.';
-    }
     try {
-      final docRef = _db.collection('users').doc(emp.uid);
-      final snap = await docRef.get();
-      final existingData = snap.data() ?? {};
-      // Preserve the original Firebase Auth password backing key if not yet saved
-      final existingLegacy = existingData['legacyPin']?.toString();
-      final existingCustom = existingData['customAuthSecret']?.toString();
+      final cleanPin = newPin.trim();
+      if (cleanPin.length < 4 || cleanPin.length > 6) {
+        return 'PIN must be 4 to 6 digits.';
+      }
 
       final updates = <String, dynamic>{
-        'customAuthSecret': newPin.trim(),
+        'customAuthSecret': cleanPin,
       };
-      if ((existingLegacy == null || existingLegacy.isEmpty) &&
-          existingCustom != null &&
-          existingCustom.isNotEmpty) {
-        updates['legacyPin'] = existingCustom;
-      }
       if (alsoUnbindDevice) {
         updates['boundDeviceId'] = null;
         updates['boundDeviceLabel'] = null;
@@ -357,57 +371,10 @@ class AuthService {
         updates['pendingDeviceLabel'] = null;
       }
 
-      await docRef.update(updates);
+      await _db.collection('users').doc(emp.uid).update(updates);
       return null;
     } catch (e) {
-      return 'Could not reset PIN: $e';
-    }
-  }
-
-  Future<String?> recoverAdminPinWithSetupKey({
-    required String storeCode,
-    required String username,
-    required String setupKey,
-    required String newPin,
-  }) async {
-    if (setupKey.trim() != kMasterSetupKey) {
-      return 'Invalid Master Setup Key.';
-    }
-    if (newPin.trim().length < 4) {
-      return 'New PIN must be 4 to 6 digits.';
-    }
-
-    try {
-      final snap = await _db
-          .collection('users')
-          .where('storeCode', isEqualTo: storeCode.trim().toUpperCase())
-          .where('username', isEqualTo: username.trim().toLowerCase())
-          .where('role', isEqualTo: 'admin')
-          .limit(1)
-          .get();
-
-      if (snap.docs.isEmpty) {
-        return 'Admin account not found for that Store Code & Username.';
-      }
-
-      final doc = snap.docs.first;
-      final data = doc.data();
-      final existingLegacy = data['legacyPin']?.toString();
-      final existingCustom = data['customAuthSecret']?.toString();
-
-      final updates = <String, dynamic>{
-        'customAuthSecret': newPin.trim(),
-      };
-      if ((existingLegacy == null || existingLegacy.isEmpty) &&
-          existingCustom != null &&
-          existingCustom.isNotEmpty) {
-        updates['legacyPin'] = existingCustom;
-      }
-
-      await doc.reference.update(updates);
-      return null;
-    } catch (e) {
-      return 'Recovery failed: $e';
+      return 'PIN reset failed: $e';
     }
   }
 
@@ -416,48 +383,33 @@ class AuthService {
     required String pin,
     double openingAdvanceAmount = 0.0,
   }) async {
-    if (pin.trim().length < 4) {
-      return 'PIN must be at least 4 digits.';
-    }
-
-    FirebaseApp? secondaryApp;
     try {
-      final existing = await _db
-          .collection('users')
-          .where('storeCode', isEqualTo: newEmployee.storeCode.toUpperCase())
-          .where('username', isEqualTo: newEmployee.username.toLowerCase())
-          .limit(1)
-          .get();
-      if (existing.docs.isNotEmpty) {
-        return 'Username "${newEmployee.username}" already exists in this store.';
+      final cleanUser = newEmployee.username.trim().toLowerCase();
+      final cleanPin = pin.trim();
+
+      if (cleanPin.length < 4 || cleanPin.length > 6) {
+        return 'PIN must be 4 to 6 digits.';
       }
 
-      final appName = 'staff_provision_${DateTime.now().millisecondsSinceEpoch}';
-      secondaryApp = await Firebase.initializeApp(
-        name: appName,
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+      final dupCheck = await _db
+          .collection('users')
+          .where('storeId', isEqualTo: newEmployee.storeId)
+          .where('username', isEqualTo: cleanUser)
+          .limit(1)
+          .get();
 
-      final email = buildSyntheticEmail(
-        newEmployee.storeCode,
-        newEmployee.username,
-      );
-      final password = buildSyntheticPassword(pin);
+      if (dupCheck.docs.isNotEmpty) {
+        return 'Username "@$cleanUser" already exists in this store.';
+      }
 
-      final cred = await secondaryAuth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      final newUid = cred.user!.uid;
-
-      final savedEmployee = EmployeeModel(
-        uid: newUid,
+      final docRef = _db.collection('users').doc();
+      final staffToSave = EmployeeModel(
+        uid: docRef.id,
         storeId: newEmployee.storeId,
-        storeCode: newEmployee.storeCode.toUpperCase(),
-        fullName: newEmployee.fullName.trim(),
-        username: newEmployee.username.trim().toLowerCase(),
-        mobileNumber: newEmployee.mobileNumber.trim(),
+        storeCode: newEmployee.storeCode,
+        fullName: newEmployee.fullName,
+        username: cleanUser,
+        mobileNumber: newEmployee.mobileNumber,
         dateOfBirth: newEmployee.dateOfBirth,
         photoBase64: newEmployee.photoBase64,
         role: newEmployee.role,
@@ -472,56 +424,58 @@ class AuthService {
         extraPayDayMultiplier: newEmployee.extraPayDayMultiplier,
         monthlyGraceMinutes: newEmployee.monthlyGraceMinutes,
         punchMode: newEmployee.punchMode,
-        customAuthSecret: pin.trim(),
+        status: 'active',
+        customAuthSecret: cleanPin,
         salaryHistory: [
           SalaryRevision(
             effectiveDate: newEmployee.joinDate,
             monthlyBaseSalary: newEmployee.monthlyBaseSalary,
             otHourlyRate: newEmployee.otHourlyRate,
-            remarks: 'Initial Joining Salary',
+            remarks: 'Initial Joining Package',
           ),
         ],
       );
 
-      final empMap = savedEmployee.toMap();
-      empMap['legacyPin'] = pin.trim();
-      await _db.collection('users').doc(newUid).set(empMap);
+      await docRef.set(staffToSave.toMap());
 
       if (openingAdvanceAmount > 0) {
-        final now = DateTime.now();
-        final dateStr =
-            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-        await _db
+        final txRef = _db
             .collection('stores')
             .doc(newEmployee.storeId)
             .collection('transactions')
-            .add({
-          'uid': newUid,
-          'storeId': newEmployee.storeId,
-          'employeeName': savedEmployee.fullName,
-          'type': 'advance',
-          'amount': openingAdvanceAmount,
-          'date': dateStr,
-          'monthKey': dateStr.substring(0, 7),
-          'remarks': 'Opening Carry-Forward Advance',
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+            .doc();
+        final todayStr = _todayDateString();
+        final tx = StaffTransactionModel(
+          txId: txRef.id,
+          storeId: newEmployee.storeId,
+          uid: docRef.id,
+          employeeName: staffToSave.fullName,
+          type: 'advance',
+          amount: openingAdvanceAmount,
+          date: todayStr,
+          monthKey: todayStr.substring(0, 7),
+          remarks: 'Opening Advance Balance at Onboarding',
+          loggedBy: 'Admin',
+        );
+        await txRef.set(tx.toMap());
       }
 
-      await secondaryAuth.signOut();
       return null;
-    } on FirebaseAuthException catch (e) {
-      return e.message ?? 'Could not create staff login (${e.code}).';
     } catch (e) {
-      return 'Failed to add staff: $e';
-    } finally {
-      if (secondaryApp != null) {
-        await secondaryApp.delete();
-      }
+      return 'Failed to create staff: $e';
     }
   }
 
   Future<void> signOut() async {
+    await _clearSessionUserUid();
     await _auth.signOut();
+  }
+
+  String _todayDateString() {
+    final now = DateTime.now();
+    final y = now.year.toString().padLeft(4, '0');
+    final m = now.month.toString().padLeft(2, '0');
+    final d = now.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
   }
 }
