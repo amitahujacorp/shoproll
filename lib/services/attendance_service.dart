@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/attendance_model.dart';
@@ -31,7 +32,7 @@ class AttendanceService {
         .doc(storeId)
         .collection('attendance')
         .where('date', isEqualTo: dateKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       return snap.docs
           .map((d) => AttendanceModel.fromMap(d.id, d.data()))
@@ -48,11 +49,50 @@ class AttendanceService {
         .doc(storeId)
         .collection('day_overrides')
         .doc(dateKey)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map((snap) {
       if (!snap.exists || snap.data() == null) return null;
       return ShopDayOverrideModel.fromMap(snap.id, snap.data()!);
     });
+  }
+
+  Future<ShopDayOverrideModel?> _getDayOverrideFast(
+    String storeId,
+    String dateKey,
+  ) async {
+    final ref = _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('day_overrides')
+        .doc(dateKey);
+    try {
+      final snap = await ref.get().timeout(const Duration(seconds: 2));
+      if (snap.exists && snap.data() != null) {
+        return ShopDayOverrideModel.fromMap(dateKey, snap.data()!);
+      }
+      return null;
+    } catch (_) {
+      try {
+        final cacheSnap =
+            await ref.get(const GetOptions(source: Source.cache));
+        if (cacheSnap.exists && cacheSnap.data() != null) {
+          return ShopDayOverrideModel.fromMap(dateKey, cacheSnap.data()!);
+        }
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  Future<bool> _writeWithOfflineFallback(
+    DocumentReference> docRef,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      await docRef.set(data).timeout(const Duration(seconds: 2));
+      return false;
+    } on TimeoutException {
+      return true;
+    }
   }
 
   Future<void> saveDayOverride(
@@ -87,6 +127,7 @@ class AttendanceService {
     return Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 8),
       ),
     );
   }
@@ -96,6 +137,8 @@ class AttendanceService {
     ShiftModel shift,
     ShopDayOverrideModel? dayOverride,
   ) {
+    if (dayOverride != null && dayOverride.type == 'holiday') return 0;
+
     int startH = shift.startHour;
     int startM = shift.startMinute;
 
@@ -116,6 +159,34 @@ class AttendanceService {
     final diff = punchIn.difference(effectiveStart).inMinutes;
     if (diff <= shift.dailyGraceMinutes) return 0;
     return diff;
+  }
+
+  int _computeEarlyLeaveMinutes(
+    DateTime punchOut,
+    ShiftModel shift,
+    ShopDayOverrideModel? dayOverride,
+  ) {
+    if (dayOverride != null && dayOverride.type == 'holiday') return 0;
+
+    int endH = shift.endHour;
+    int endM = shift.endMinute;
+
+    if (dayOverride != null &&
+        dayOverride.hasCustomClose &&
+        dayOverride.actualCloseHour != null) {
+      endH = dayOverride.actualCloseHour!;
+      endM = dayOverride.actualCloseMinute ?? 0;
+    }
+
+    final effectiveEnd = DateTime(
+      punchOut.year,
+      punchOut.month,
+      punchOut.day,
+      endH,
+      endM,
+    );
+    final early = effectiveEnd.difference(punchOut).inMinutes;
+    return early > 0 ? early : 0;
   }
 
   int _computeOvertimeMinutes(
@@ -143,7 +214,6 @@ class AttendanceService {
         dayOverride.actualCloseHour!,
         dayOverride.actualCloseMinute ?? 0,
       );
-      // If shop closed later than normal (e.g. festival night), OT starts after actual close
       if (customClose.isAfter(scheduledEnd)) {
         endH = dayOverride.actualCloseHour!;
         endM = dayOverride.actualCloseMinute ?? 0;
@@ -162,6 +232,13 @@ class AttendanceService {
     return extra;
   }
 
+  double _shiftTotalHours(ShiftModel shift) {
+    final startMins = shift.startHour * 60 + shift.startMinute;
+    int endMins = shift.endHour * 60 + shift.endMinute;
+    if (endMins <= startMins) endMins += 24 * 60;
+    return (endMins - startMins) / 60.0;
+  }
+
   String _computeDayStatus(
     double workedHours,
     ShiftModel shift,
@@ -171,9 +248,9 @@ class AttendanceService {
         (dayOverride.type == 'custom_hours' || dayOverride.type == 'holiday')) {
       return 'present';
     }
-    if (workedHours >= shift.minFullDayHours) return 'present';
-    if (workedHours >= shift.minHalfDayHours) return 'half_day';
-    return 'half_day';
+    final shiftHrs = _shiftTotalHours(shift);
+    if (workedHours < (shiftHrs * 0.5)) return 'half_day';
+    return 'present';
   }
 
   Future<PunchActionResult> toggleBreak({
@@ -191,20 +268,24 @@ class AttendanceService {
       final elapsed =
           now.difference(record.activeBreakStartTime!).inMinutes.clamp(1, 300);
       final totalBreak = record.breakMinutes + elapsed;
-      await docRef.update({
-        'breakMinutes': totalBreak,
-        'activeBreakStartTime': null,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      try {
+        await docRef.update({
+          'breakMinutes': totalBreak,
+          'activeBreakStartTime': null,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }).timeout(const Duration(seconds: 2));
+      } on TimeoutException {}
       return PunchActionResult(
         success: true,
         message: 'Break ended (+${elapsed}m • Total break today: ${totalBreak}m).',
       );
     } else {
-      await docRef.update({
-        'activeBreakStartTime': Timestamp.fromDate(now),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      try {
+        await docRef.update({
+          'activeBreakStartTime': Timestamp.fromDate(now),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }).timeout(const Duration(seconds: 2));
+      } on TimeoutException {}
       return const PunchActionResult(
         success: true,
         message: 'Break started. Tap End Break when you return to the floor.',
@@ -237,7 +318,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
 
@@ -278,25 +359,9 @@ class AttendanceService {
         .collection('attendance')
         .doc(recordId);
 
-    final existingSnap = await docRef.get();
-    if (existingSnap.exists && existingSnap.data()?['punchInTime'] != null) {
-      return const PunchActionResult(
-        success: false,
-        message: 'You have already punched in today.',
-      );
-    }
-
-    final overrideSnap = await _db
-        .collection('stores')
-        .doc(store.storeId)
-        .collection('day_overrides')
-        .doc(dateKey)
-        .get();
-    final dayOverride = overrideSnap.exists && overrideSnap.data() != null
-        ? ShopDayOverrideModel.fromMap(dateKey, overrideSnap.data()!)
-        : null;
-
+    final dayOverride = await _getDayOverrideFast(store.storeId, dateKey);
     final lateMins = _computeLateMinutes(now, shift, dayOverride);
+
     final record = AttendanceModel(
       recordId: recordId,
       uid: employee.uid,
@@ -313,12 +378,16 @@ class AttendanceService {
       status: 'present',
     );
 
-    await docRef.set(record.toMap());
+    final savedOffline =
+        await _writeWithOfflineFallback(docRef, record.toMap());
+    final offlineTag =
+        savedOffline ? ' [Saved Offline — will auto-sync]' : '';
+
     return PunchActionResult(
       success: true,
       message: lateMins > 0
-          ? 'Punched in (${distance.toStringAsFixed(0)}m from store • ${lateMins}m late).'
-          : 'Punched in on time (${distance.toStringAsFixed(0)}m from store)!',
+          ? 'Punched in (${distance.toStringAsFixed(0)}m • ${lateMins}m late)$offlineTag'
+          : 'Punched in on time (${distance.toStringAsFixed(0)}m from store)$offlineTag',
     );
   }
 
@@ -357,7 +426,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
       lat = pos.latitude;
@@ -373,19 +442,13 @@ class AttendanceService {
           .clamp(0, 300);
     }
 
-    final overrideSnap = await _db
-        .collection('stores')
-        .doc(store.storeId)
-        .collection('day_overrides')
-        .doc(existingRecord.date)
-        .get();
-    final dayOverride = overrideSnap.exists && overrideSnap.data() != null
-        ? ShopDayOverrideModel.fromMap(existingRecord.date, overrideSnap.data()!)
-        : null;
+    final dayOverride =
+        await _getDayOverrideFast(store.storeId, existingRecord.date);
 
     final rawSpanMins = now.difference(existingRecord.punchInTime!).inMinutes;
     final netWorkedMins = (rawSpanMins - totalBreak).clamp(0, 1440);
     final workedHrs = double.parse((netWorkedMins / 60.0).toStringAsFixed(2));
+    final earlyMins = _computeEarlyLeaveMinutes(now, shift, dayOverride);
     final otMins = _computeOvertimeMinutes(
         now, shift, store.otBufferMinutes, dayOverride);
     final finalStatus = _computeDayStatus(workedHrs, shift, dayOverride);
@@ -409,6 +472,7 @@ class AttendanceService {
       punchOutLng: lng,
       punchOutDistanceMeters: distance,
       lateMinutes: existingRecord.lateMinutes,
+      earlyLeaveMinutes: earlyMins,
       overtimeMinutes: otMins,
       workedHours: workedHrs,
       status: finalStatus,
@@ -416,17 +480,21 @@ class AttendanceService {
       remarks: existingRecord.remarks,
     );
 
-    await _db
+    final docRef = _db
         .collection('stores')
         .doc(store.storeId)
         .collection('attendance')
-        .doc(existingRecord.recordId)
-        .set(updated.toMap());
+        .doc(existingRecord.recordId);
+
+    final savedOffline =
+        await _writeWithOfflineFallback(docRef, updated.toMap());
+    final offlineTag =
+        savedOffline ? ' [Saved Offline — will auto-sync]' : '';
 
     return PunchActionResult(
       success: true,
       message:
-          'Punched out! Net worked ${workedHrs.toStringAsFixed(1)} hrs${otMins > 0 ? " (+${otMins}m OT)" : ""}.',
+          'Punched out! Net ${workedHrs.toStringAsFixed(1)}h${earlyMins > 0 ? " • Early ${earlyMins}m" : ""}${otMins > 0 ? " • +${otMins}m OT" : ""}$offlineTag',
     );
   }
 
@@ -442,17 +510,10 @@ class AttendanceService {
     String remarks = '',
   }) async {
     final recordId = '${targetEmployee.uid}_$dateKey';
-    final overrideSnap = await _db
-        .collection('stores')
-        .doc(store.storeId)
-        .collection('day_overrides')
-        .doc(dateKey)
-        .get();
-    final dayOverride = overrideSnap.exists && overrideSnap.data() != null
-        ? ShopDayOverrideModel.fromMap(dateKey, overrideSnap.data()!)
-        : null;
+    final dayOverride = await _getDayOverrideFast(store.storeId, dateKey);
 
     int lateMins = 0;
+    int earlyMins = 0;
     int otMins = 0;
     double workedHrs = 0.0;
 
@@ -463,6 +524,7 @@ class AttendanceService {
       final spanMins = punchOut.difference(punchIn).inMinutes;
       final netMins = (spanMins - breakMinutes).clamp(0, 1440);
       workedHrs = double.parse((netMins / 60.0).toStringAsFixed(2));
+      earlyMins = _computeEarlyLeaveMinutes(punchOut, shift, dayOverride);
       otMins = _computeOvertimeMinutes(
           punchOut, shift, store.otBufferMinutes, dayOverride);
     }
@@ -480,6 +542,7 @@ class AttendanceService {
       breakMinutes: breakMinutes.clamp(0, 480),
       activeBreakStartTime: null,
       lateMinutes: lateMins,
+      earlyLeaveMinutes: earlyMins,
       overtimeMinutes: otMins,
       workedHours: workedHrs,
       status: status,
