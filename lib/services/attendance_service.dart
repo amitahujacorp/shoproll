@@ -6,6 +6,8 @@ import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 
+typedef JsonDocRef = DocumentReference>;
+
 class PunchActionResult {
   final bool success;
   final String message;
@@ -78,13 +80,15 @@ class AttendanceService {
         if (cacheSnap.exists && cacheSnap.data() != null) {
           return ShopDayOverrideModel.fromMap(dateKey, cacheSnap.data()!);
         }
-      } catch (_) {}
+      } catch (_) {
+        // Offline cache miss — proceed with default shift timing
+      }
       return null;
     }
   }
 
   Future<bool> _writeWithOfflineFallback(
-    DocumentReference> docRef,
+    JsonDocRef docRef,
     Map<String, dynamic> data,
   ) async {
     try {
@@ -274,7 +278,9 @@ class AttendanceService {
           'activeBreakStartTime': null,
           'updatedAt': FieldValue.serverTimestamp(),
         }).timeout(const Duration(seconds: 2));
-      } on TimeoutException {}
+      } on TimeoutException {
+        // Queued offline in Firestore local cache
+      }
       return PunchActionResult(
         success: true,
         message: 'Break ended (+${elapsed}m • Total break today: ${totalBreak}m).',
@@ -285,7 +291,9 @@ class AttendanceService {
           'activeBreakStartTime': Timestamp.fromDate(now),
           'updatedAt': FieldValue.serverTimestamp(),
         }).timeout(const Duration(seconds: 2));
-      } on TimeoutException {}
+      } on TimeoutException {
+        // Queued offline in Firestore local cache
+      }
       return const PunchActionResult(
         success: true,
         message: 'Break started. Tap End Break when you return to the floor.',
@@ -318,7 +326,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
 
@@ -426,7 +434,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
       lat = pos.latitude;
