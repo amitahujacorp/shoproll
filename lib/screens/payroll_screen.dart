@@ -42,7 +42,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.teal.shade700,
+        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -162,7 +162,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                             }
 
                             return Scaffold(
-                              backgroundColor: const Color(0xFFF4F7F6),
+                              backgroundColor: Colors.transparent,
                               floatingActionButton: _canLogTransactions &&
                                       !isMonthLocked &&
                                       visibleStaff.isNotEmpty
@@ -233,7 +233,11 @@ class _PayrollScreenState extends State<PayrollScreen> {
     final activeMode = widget.store.effectivePayrollTypeForMonth(monthKey);
 
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -264,7 +268,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                               ? FontWeight.bold
                               : FontWeight.normal,
                           color: isMonthLocked
-                              ? Colors.indigo.shade700
+                              ? const Color(0xFF1E3A5F)
                               : Colors.black54,
                         ),
                       ),
@@ -279,30 +283,59 @@ class _PayrollScreenState extends State<PayrollScreen> {
             ),
             if (_isAdmin) ...[
               const SizedBox(height: 6),
-              if (isMonthLocked)
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await _payrollService.unlockMonthPayroll(
-                        widget.store.storeId, monthKey);
-                    _toast('Unlocked $monthKey payroll');
-                  },
-                  icon: const Icon(Icons.lock_open_rounded, size: 17),
-                  label: const Text('Unlock Month to Re-Edit'),
-                )
-              else
-                FilledButton.tonalIcon(
-                  onPressed: () async {
-                    await _payrollService.lockMonthPayroll(
-                      storeId: widget.store.storeId,
-                      monthKey: monthKey,
-                      slips: allSummaries,
-                      lockedBy: widget.currentUser.fullName,
-                    );
-                    _toast('Locked & finalized $monthKey payroll snapshot!');
-                  },
-                  icon: const Icon(Icons.lock_outline_rounded, size: 17),
-                  label: const Text('Finalize & Lock Month'),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (isMonthLocked)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await _payrollService.unlockMonthPayroll(
+                            widget.store.storeId, monthKey);
+                        _toast('Unlocked $monthKey payroll');
+                      },
+                      icon: const Icon(Icons.lock_open_rounded, size: 16),
+                      label: const Text('Unlock Month'),
+                    )
+                  else
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await _payrollService.lockMonthPayroll(
+                          storeId: widget.store.storeId,
+                          monthKey: monthKey,
+                          slips: allSummaries,
+                          lockedBy: widget.currentUser.fullName,
+                        );
+                        _toast('Locked & finalized $monthKey payroll snapshot!');
+                      },
+                      icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                      label: const Text('Lock Month'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: allSummaries.isEmpty
+                        ? null
+                        : () => _payrollService.printMasterMonthlyRegisterPdf(
+                              store: widget.store,
+                              monthKey: monthKey,
+                              slips: allSummaries,
+                            ),
+                    icon: const Icon(Icons.summarize_outlined, size: 16),
+                    label: const Text('Register PDF'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: allSummaries.isEmpty
+                        ? null
+                        : () => _payrollService.shareMonthlyCsvExport(
+                              store: widget.store,
+                              monthKey: monthKey,
+                              slips: allSummaries,
+                            ),
+                    icon: const Icon(Icons.table_chart_outlined, size: 16),
+                    label: const Text('CSV'),
+                  ),
+                ],
+              ),
               const Divider(height: 16),
               Row(
                 children: [
@@ -310,21 +343,21 @@ class _PayrollScreenState extends State<PayrollScreen> {
                     child: _kpiTile(
                       'Net Payroll',
                       '₹${totalNet.toStringAsFixed(0)}',
-                      Colors.teal.shade800,
+                      const Color(0xFF0B5E58),
                     ),
                   ),
                   Expanded(
                     child: _kpiTile(
                       'Advances',
                       '₹${totalAdvances.toStringAsFixed(0)}',
-                      Colors.deepOrange.shade700,
+                      const Color(0xFFC2410C),
                     ),
                   ),
                   Expanded(
                     child: _kpiTile(
                       'OT + Off Work',
                       '₹${totalOt.toStringAsFixed(0)}',
-                      Colors.indigo.shade700,
+                      const Color(0xFF1E3A5F),
                     ),
                   ),
                 ],
@@ -381,8 +414,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
     required List<StaffTransactionModel> empTx,
   }) {
     return Card(
+      elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -460,7 +497,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
                         color: slip.netPayable >= 0
-                            ? Colors.teal.shade800
+                            ? const Color(0xFF0B5E58)
                             : Colors.red.shade700,
                       ),
                     ),
@@ -490,22 +527,24 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 if (slip.overtimePay > 0)
                   Text(
                     '+OT: ₹${slip.overtimePay.toStringAsFixed(0)} (${slip.totalOvertimeMinutes}m)',
-                    style: TextStyle(fontSize: 12, color: Colors.indigo.shade700),
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF1E3A5F)),
                   ),
                 if (slip.bonusTotal > 0)
                   Text(
                     '+Bonus: ₹${slip.bonusTotal.toStringAsFixed(0)}',
-                    style: TextStyle(fontSize: 12, color: Colors.green.shade700),
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF15803D)),
                   ),
                 if (slip.advanceTotal > 0)
                   Text(
                     '-Advance: ₹${slip.advanceTotal.toStringAsFixed(0)}',
-                    style: TextStyle(
-                        fontSize: 12, color: Colors.deepOrange.shade700),
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFFC2410C)),
                   ),
-                if (slip.latePenalty > 0)
+                if (slip.shortfallPenalty > 0)
                   Text(
-                    '-Late: ₹${slip.latePenalty.toStringAsFixed(0)} (${slip.chargeableLateMinutes}m)',
+                    '-Shortfall: ₹${slip.shortfallPenalty.toStringAsFixed(0)} (${slip.chargeableShortfallMinutes}m)',
                     style: TextStyle(fontSize: 12, color: Colors.red.shade700),
                   ),
                 if (slip.deductionTotal > 0)
@@ -539,7 +578,11 @@ class _PayrollScreenState extends State<PayrollScreen> {
     required bool isMonthLocked,
   }) {
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -569,8 +612,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: tx.type == 'bonus'
-                            ? Colors.green.shade700
-                            : Colors.deepOrange.shade700,
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFC2410C),
                       ),
                     ),
                     if (_isAdmin && !isMonthLocked)
