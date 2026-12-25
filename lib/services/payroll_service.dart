@@ -224,11 +224,20 @@ class PayrollService {
     return att.overtimeMinutes > 0 && att.pendingOvertimeMinutes == 0;
   }
 
+  bool _isOnTimeDay(AttendanceModel att, ShiftModel? shift) {
+    if (att.isManualOverride) return false;
+    if (att.status != 'present') return false;
+    if (att.punchInTime == null) return false;
+    final shiftGrace = shift?.dailyGraceMinutes ?? 0;
+    return att.lateMinutes <= shiftGrace;
+  }
+
   int _effectiveGracePool({
     required StoreModel store,
     required EmployeeModel emp,
     required int presentDays,
     required int halfDays,
+    required int bonusGraceMinutes,
   }) {
     final basePool = emp.monthlyGraceMinutes > 0
         ? emp.monthlyGraceMinutes
@@ -237,7 +246,7 @@ class PayrollService {
     final minDays = store.minDaysForFullGracePool.clamp(1, 31);
 
     if (attendedEquivalent < minDays) return 0;
-    return basePool;
+    return basePool + bonusGraceMinutes;
   }
 
   MonthlyPayslipSummary calculateEmployeePayroll({
@@ -272,6 +281,7 @@ class PayrollService {
     int explicitPaidOffs = 0;
     int approvedLeaves = 0;
     int absentDays = 0;
+    int onTimeDays = 0;
     int totalLateMins = 0;
     int totalEarlyMins = 0;
     int totalBreakMins = 0;
@@ -407,12 +417,14 @@ class PayrollService {
               totalLateMins += a.lateMinutes;
               totalEarlyMins += a.earlyLeaveMinutes;
               totalBreakMins += a.breakMinutes;
+              if (_isOnTimeDay(a, shift)) onTimeDays++;
             } else if (dayNetHours >= minFullHours) {
               presentDays++;
               regularWorkedHours += dayNetHours;
               totalLateMins += a.lateMinutes;
               totalEarlyMins += a.earlyLeaveMinutes;
               totalBreakMins += a.breakMinutes;
+              if (_isOnTimeDay(a, shift)) onTimeDays++;
             } else if (dayNetHours >= minHalfHours) {
               halfDays++;
               regularWorkedHours += dayNetHours;
@@ -481,12 +493,28 @@ class PayrollService {
     final payableDays =
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
+    // Live milestone check: unlocked once on-time days reach streak target.
+    final milestoneUnlocked = store.punctualityRewardEnabled &&
+        store.punctualityRewardMode != 'none' &&
+        onTimeDays >= store.punctualityStreakDays.clamp(1, 31);
+
+    final bonusGraceMinutes =
+        (milestoneUnlocked && store.punctualityRewardMode == 'grace_minutes')
+            ? store.punctualityRewardValue.round()
+            : 0;
+    final milestoneBonusInr =
+        (milestoneUnlocked && store.punctualityRewardMode == 'inr_per_day')
+            ? (store.punctualityRewardValue * store.punctualityStreakDays)
+                .roundToDouble()
+            : 0.0;
+
     final poolUsedMins = totalLateMins + totalEarlyMins + totalBreakMins;
     final effectivePool = _effectiveGracePool(
       store: store,
       emp: emp,
       presentDays: presentDays,
       halfDays: halfDays,
+      bonusGraceMinutes: bonusGraceMinutes,
     );
     final chargeableShortfallMins =
         (poolUsedMins - effectivePool).clamp(0, 100000);
@@ -497,7 +525,7 @@ class PayrollService {
         weeklyOffExtraHours * hourlyBaseRate * store.extraPayMultiplier;
     final exactOvertimePay = (approvedOtMins / 60.0) * hourlyBaseRate;
 
-    double bonusTotal = 0.0;
+    double bonusTotal = milestoneBonusInr;
     double advanceTotal = 0.0;
     double deductionTotal = 0.0;
 
