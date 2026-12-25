@@ -38,7 +38,7 @@ class _DayOverrideEntry {
     required this.actualCloseMinute,
   });
 
-  factory _DayOverrideEntry.fromMap(String id, Map data) {
+  factory _DayOverrideEntry.fromMap(String id, Map<String, dynamic> data) {
     return _DayOverrideEntry(
       dateKey: (data['dateKey'] ?? id).toString(),
       monthKey: (data['monthKey'] ?? id.substring(0, 7)).toString(),
@@ -68,6 +68,10 @@ class _DayOverrideEntry {
 }
 
 class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
@@ -78,28 +82,25 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     return '$y-$m-$d';
   }
 
-  CollectionReference _overridesCollection() {
+  CollectionReference> _overridesCollection() {
     return _db
         .collection('stores')
         .doc(widget.store.storeId)
         .collection('day_overrides');
   }
 
-  DocumentReference _overrideDoc(String dateKey) {
+  DocumentReference> _overrideDoc(String dateKey) {
     return _overridesCollection().doc(dateKey);
   }
 
-  Stream _streamOverrides(String monthKey) {
+  Stream> _streamOverrides(String monthKey) {
     return _overridesCollection()
         .where('monthKey', isEqualTo: monthKey)
         .snapshots(includeMetadataChanges: true)
         .map((snap) {
       final map = <String, _DayOverrideEntry>{};
       for (final d in snap.docs) {
-        final raw = d.data();
-        if (raw is Map) {
-          map[d.id] = _DayOverrideEntry.fromMap(d.id, raw);
-        }
+        map[d.id] = _DayOverrideEntry.fromMap(d.id, d.data());
       }
       return map;
     });
@@ -124,7 +125,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  value: selectedType,
+                  initialValue: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'Day Type',
                     border: OutlineInputBorder(),
@@ -228,129 +229,224 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     reasonCtrl.dispose();
   }
 
+  Widget _legendPill(String label, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final monthKey = PayrollService.formatMonthKey(_month);
     final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
     final firstWeekday = DateTime(_month.year, _month.month, 1).weekday;
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _surfaceBorder),
+        boxShadow: [
+          BoxShadow(
+            color: _teal.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: StreamBuilder(
-          stream: _streamOverrides(monthKey),
-          builder: (context, snap) {
-            final rawData = snap.data;
-            final overrides = rawData is Map
-                ? rawData.cast<String, _DayOverrideEntry>()
-                : const <String, _DayOverrideEntry>{};
+      child: StreamBuilder>(
+        stream: _streamOverrides(monthKey),
+        builder: (context, snap) {
+          final overrides = snap.data ?? const <String, _DayOverrideEntry>{};
+          final holidayCount =
+              overrides.values.where((e) => e.type == 'holiday').length;
+          final timingCount =
+              overrides.values.where((e) => e.type == 'custom_timing').length;
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 12),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [_teal, _navy],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
+                ),
+                child: Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.chevron_left_rounded),
+                      icon: const Icon(Icons.chevron_left_rounded,
+                          color: Colors.white),
                       onPressed: () => setState(() {
                         _month = DateTime(_month.year, _month.month - 1);
                       }),
                     ),
                     Expanded(
-                      child: Text(
-                        'Holiday & Timing Calendar ($monthKey)',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'Calendar • $monthKey',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$holidayCount Paid Holidays • $timingCount Custom Hours',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.chevron_right_rounded),
+                      icon: const Icon(Icons.chevron_right_rounded,
+                          color: Colors.white),
                       onPressed: () => setState(() {
                         _month = DateTime(_month.year, _month.month + 1);
                       }),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('M', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('T', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('W', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('T', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('F', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('S', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('S', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _legendPill(
+                          'Paid Holiday',
+                          const Color(0xFFDCFCE7),
+                          const Color(0xFF15803D),
+                        ),
+                        _legendPill(
+                          'Custom Hours',
+                          const Color(0xFFFEF3C7),
+                          const Color(0xFF92400E),
+                        ),
+                        _legendPill(
+                          'Regular Day',
+                          const Color(0xFFF1F5F4),
+                          const Color(0xFF475569),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Text('M',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('T',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('W',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('T',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('F',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('S',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, color: _navy)),
+                        Text('S',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFFB91C1C))),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: (firstWeekday - 1) + daysInMonth,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 7,
+                        mainAxisSpacing: 4,
+                        crossAxisSpacing: 4,
+                        childAspectRatio: 1.15,
+                      ),
+                      itemBuilder: (context, idx) {
+                        if (idx < firstWeekday - 1) {
+                          return const SizedBox.shrink();
+                        }
+                        final day = idx - (firstWeekday - 2);
+                        final key = _dateKey(_month.year, _month.month, day);
+                        final ov = overrides[key];
+                        final isHoliday = ov?.type == 'holiday';
+                        final isTiming = ov?.type == 'custom_timing';
+
+                        Color bg = const Color(0xFFF6F9F8);
+                        Color fg = Colors.black87;
+                        Color border = _surfaceBorder;
+                        if (isHoliday) {
+                          bg = const Color(0xFFDCFCE7);
+                          fg = const Color(0xFF15803D);
+                          border = const Color(0xFF86EFAC);
+                        } else if (isTiming) {
+                          bg = const Color(0xFFFEF3C7);
+                          fg = const Color(0xFF92400E);
+                          border = const Color(0xFFFCD34D);
+                        }
+
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _editDay(key, ov),
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: bg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: border),
+                            ),
+                            child: Text(
+                              '$day',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: fg,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Tap any date to mark a Paid Holiday or Custom Open/Close timing.',
+                      style: TextStyle(fontSize: 11.5, color: Colors.black54),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: (firstWeekday - 1) + daysInMonth,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisSpacing: 4,
-                    crossAxisSpacing: 4,
-                    childAspectRatio: 1.15,
-                  ),
-                  itemBuilder: (context, idx) {
-                    if (idx < firstWeekday - 1) return const SizedBox.shrink();
-                    final day = idx - (firstWeekday - 2);
-                    final key = _dateKey(_month.year, _month.month, day);
-                    final ov = overrides[key];
-                    final isHoliday = ov?.type == 'holiday';
-                    final isTiming = ov?.type == 'custom_timing';
-
-                    Color bg = const Color(0xFFF6F9F8);
-                    Color fg = Colors.black87;
-                    if (isHoliday) {
-                      bg = const Color(0xFFDCFCE7);
-                      fg = const Color(0xFF15803D);
-                    } else if (isTiming) {
-                      bg = const Color(0xFFFEF3C7);
-                      fg = const Color(0xFF92400E);
-                    }
-
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => _editDay(key, ov),
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFDCE5E2)),
-                        ),
-                        child: Text(
-                          '$day',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: fg,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Tap any date to mark a Paid Holiday (green) or Custom Open/Close (amber).',
-                  style: TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
-            );
-          },
-        ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
