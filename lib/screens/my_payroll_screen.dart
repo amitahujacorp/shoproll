@@ -73,21 +73,56 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
     List<StaffTransactionModel> transactions = const [];
     DayOverrideMap overrides = const {};
 
-    return StreamGroup.merge<void>([
-      shiftsStream.map((v) => shifts = v),
-      lockStream.map((v) => lockedMap = v),
-      attStream.map((v) => attendance = v),
-      txStream.map((v) => transactions = v),
-      ovStream.map((v) => overrides = v),
-    ]).map(
-      (_) => _PayrollBundle(
-        shifts: shifts,
-        lockedMap: lockedMap,
-        attendance: attendance,
-        transactions: transactions,
-        overrides: overrides,
-      ),
+    late StreamController<_PayrollBundle> controller;
+    late List<StreamSubscription<dynamic>> subs;
+
+    void emit() {
+      if (!controller.isClosed) {
+        controller.add(
+          _PayrollBundle(
+            shifts: shifts,
+            lockedMap: lockedMap,
+            attendance: attendance,
+            transactions: transactions,
+            overrides: overrides,
+          ),
+        );
+      }
+    }
+
+    controller = StreamController<_PayrollBundle>.broadcast(
+      onListen: () {
+        subs = [
+          shiftsStream.listen((v) {
+            shifts = v;
+            emit();
+          }),
+          lockStream.listen((v) {
+            lockedMap = v;
+            emit();
+          }),
+          attStream.listen((v) {
+            attendance = v;
+            emit();
+          }),
+          txStream.listen((v) {
+            transactions = v;
+            emit();
+          }),
+          ovStream.listen((v) {
+            overrides = v;
+            emit();
+          }),
+        ];
+      },
+      onCancel: () async {
+        for (final sub in subs) {
+          await sub.cancel();
+        }
+      },
     );
+
+    return controller.stream;
   }
 
   void _changeMonth(int delta) {
@@ -187,7 +222,8 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                         ),
                         IconButton(
                           icon: const Icon(Icons.chevron_right_rounded),
-                          onPressed: isCurrentMonth ? null : () => _changeMonth(1),
+                          onPressed:
+                              isCurrentMonth ? null : () => _changeMonth(1),
                         ),
                       ],
                     ),
