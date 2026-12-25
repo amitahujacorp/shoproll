@@ -13,10 +13,7 @@ class StoreModel {
   final int autoCloseMinute;
   final int otBufferMinutes;
   final int defaultMonthlyGraceMinutes;
-  final double latePenaltyPerDay;
-  final String payrollType; // 'monthly' | 'hourly'
-  final String? pendingPayrollType; // 'monthly' | 'hourly' | null
-  final String? pendingPayrollEffectiveMonth; // 'YYYY-MM'
+  final double extraPayMultiplier;
   final String payrollDivisorMode; // 'fixed_30' | 'calendar_days' | 'working_days'
   final int defaultWeeklyPaidOffDay; // 1=Mon..7=Sun, 0=None
   final bool allowManagerTransactions;
@@ -39,10 +36,7 @@ class StoreModel {
     this.autoCloseMinute = 0,
     this.otBufferMinutes = 30,
     this.defaultMonthlyGraceMinutes = 180,
-    this.latePenaltyPerDay = 0.0,
-    this.payrollType = 'monthly',
-    this.pendingPayrollType,
-    this.pendingPayrollEffectiveMonth,
+    this.extraPayMultiplier = 1.0,
     this.payrollDivisorMode = 'fixed_30',
     this.defaultWeeklyPaidOffDay = 7,
     this.allowManagerTransactions = true,
@@ -50,17 +44,6 @@ class StoreModel {
     this.requireOvertimeApproval = true,
     this.showEarningsToEmployees = true,
   });
-
-  String effectivePayrollTypeForMonth(String monthKey) {
-    if (pendingPayrollType != null &&
-        pendingPayrollType!.isNotEmpty &&
-        pendingPayrollEffectiveMonth != null &&
-        pendingPayrollEffectiveMonth!.isNotEmpty &&
-        monthKey.compareTo(pendingPayrollEffectiveMonth!) >= 0) {
-      return pendingPayrollType!;
-    }
-    return payrollType;
-  }
 
   factory StoreModel.fromMap(String id, Map<String, dynamic> map) {
     return StoreModel(
@@ -79,11 +62,7 @@ class StoreModel {
       otBufferMinutes: _toInt(map['otBufferMinutes'], 30),
       defaultMonthlyGraceMinutes:
           _toInt(map['defaultMonthlyGraceMinutes'], 180),
-      latePenaltyPerDay: _toDouble(map['latePenaltyPerDay'], 0.0),
-      payrollType: (map['payrollType'] ?? 'monthly').toString(),
-      pendingPayrollType: map['pendingPayrollType']?.toString(),
-      pendingPayrollEffectiveMonth:
-          map['pendingPayrollEffectiveMonth']?.toString(),
+      extraPayMultiplier: _toDouble(map['extraPayMultiplier'], 1.0),
       payrollDivisorMode: (map['payrollDivisorMode'] ?? 'fixed_30').toString(),
       defaultWeeklyPaidOffDay: _toInt(map['defaultWeeklyPaidOffDay'], 7),
       allowManagerTransactions: map['allowManagerTransactions'] != false,
@@ -109,10 +88,8 @@ class StoreModel {
       'autoCloseMinute': autoCloseMinute,
       'otBufferMinutes': otBufferMinutes,
       'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
-      'latePenaltyPerDay': latePenaltyPerDay,
-      'payrollType': payrollType,
-      'pendingPayrollType': pendingPayrollType,
-      'pendingPayrollEffectiveMonth': pendingPayrollEffectiveMonth,
+      'payrollType': 'monthly',
+      'extraPayMultiplier': extraPayMultiplier,
       'payrollDivisorMode': payrollDivisorMode,
       'defaultWeeklyPaidOffDay': defaultWeeklyPaidOffDay,
       'allowManagerTransactions': allowManagerTransactions,
