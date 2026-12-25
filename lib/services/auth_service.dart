@@ -29,11 +29,12 @@ class AuthService {
 
   static const String _deviceIdKey = 'shoproll_device_uuid_v1';
   static const String _activeUserUidKey = 'shoproll_active_user_uid_v1';
+  static const String _lastStoreCodeKey = 'shoproll_last_store_code_v1';
   static const String masterSetupKey = 'SHOPROLL-2026-ADMIN';
 
   Future<String> getOrCreateDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    String? existing = prefs.getString(_deviceIdKey);
+    final existing = prefs.getString(_deviceIdKey);
     if (existing != null && existing.isNotEmpty) {
       return existing;
     }
@@ -49,6 +50,18 @@ class AuthService {
   Future<String?> getSavedSessionUserUid() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_activeUserUidKey);
+  }
+
+  Future<String> getLastStoreCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getString(_lastStoreCodeKey) ?? '').trim().toUpperCase();
+  }
+
+  Future<void> _saveLastStoreCode(String storeCode) async {
+    final clean = storeCode.trim().toUpperCase();
+    if (clean.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastStoreCodeKey, clean);
   }
 
   Future<void> _saveSessionUserUid(String uid) async {
@@ -88,7 +101,6 @@ class AuthService {
       return MapEntry(doc.id, doc.data());
     }
 
-    // Fallback for any legacy mixed-case usernames stored in Firestore
     final storeUsersSnap = await _db
         .collection('users')
         .where('storeCode', isEqualTo: cleanCode)
@@ -213,6 +225,7 @@ class AuthService {
       batch.set(userDoc, adminEmployee.toMap());
       await batch.commit();
 
+      await _saveLastStoreCode(cleanCode);
       await _saveSessionUserUid(uid);
 
       return AuthResult(
@@ -316,6 +329,7 @@ class AuthService {
       }
 
       final store = StoreModel.fromMap(emp.storeId, storeSnap.data()!);
+      await _saveLastStoreCode(cleanCode);
       await _saveSessionUserUid(emp.uid);
 
       return AuthResult(
