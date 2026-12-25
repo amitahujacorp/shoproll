@@ -233,11 +233,11 @@ class PayrollService {
     final basePool = emp.monthlyGraceMinutes > 0
         ? emp.monthlyGraceMinutes
         : store.defaultMonthlyGraceMinutes;
-    final attendedDays = presentDays + halfDays;
+    final attendedEquivalent = presentDays + (halfDays * 0.5);
     final minDays = store.minDaysForFullGracePool.clamp(1, 31);
 
-    if (attendedDays >= minDays) return basePool;
-    return ((basePool * attendedDays) / minDays).round().clamp(0, basePool);
+    if (attendedEquivalent < minDays) return 0;
+    return basePool;
   }
 
   MonthlyPayslipSummary calculateEmployeePayroll({
