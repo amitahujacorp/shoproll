@@ -32,8 +32,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
   bool _locking = false;
 
   bool get _isAdmin => widget.currentUser.role == 'admin';
-  bool get _canLogTx =>
-      _isAdmin || widget.store.allowManagerTransactions;
+  bool get _canLogTx => _isAdmin || widget.store.allowManagerTransactions;
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -107,7 +106,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  value: selectedEmp.uid,
+                  initialValue: selectedEmp.uid,
                   decoration: const InputDecoration(
                     labelText: 'Employee',
                     border: OutlineInputBorder(),
@@ -129,7 +128,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
-                  value: txType,
+                  initialValue: txType,
                   decoration: const InputDecoration(
                     labelText: 'Entry Type',
                     border: OutlineInputBorder(),
@@ -213,6 +212,192 @@ class _PayrollScreenState extends State<PayrollScreen> {
               child: Text(saving ? 'Saving...' : 'Save Entry'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _openStaffMonthlyRecordSheet({
+    required EmployeeModel emp,
+    required MonthlyPayslipSummary slip,
+    required String monthKey,
+    required bool isMonthLocked,
+    required List<AttendanceModel> empAttendance,
+    required List<StaffTransactionModel> empTransactions,
+  }) {
+    final sortedAtt = [...empAttendance]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    final poolUsed = sortedAtt.fold<int>(
+      0,
+      (sum, a) => sum + a.lateMinutes + a.earlyLeaveMinutes + a.breakMinutes,
+    );
+    final poolLeft = (slip.graceMinutesAllowed - poolUsed)
+        .clamp(0, slip.graceMinutesAllowed);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        builder: (ctx, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${emp.fullName} • $monthKey',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Net ₹${slip.netPayable.toStringAsFixed(0)} • Pool Used ${poolUsed}m / Left ${poolLeft}m (of ${slip.graceMinutesAllowed}m)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (_canLogTx && !isMonthLocked)
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openAddTransactionDialog(
+                          monthKey: monthKey,
+                          employees: [emp],
+                          preselected: emp,
+                        );
+                      },
+                      icon: const Icon(Icons.add_card_rounded, size: 18),
+                      label: const Text('Add Entry'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () => _payrollService.printOrDownloadPayslipPdf(
+                      store: widget.store,
+                      slip: slip,
+                      empTransactions: empTransactions,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                    label: const Text('PDF Slip'),
+                  ),
+                ],
+              ),
+              const Divider(height: 18),
+              Expanded(
+                child: ListView(
+                  controller: scrollCtrl,
+                  children: [
+                    const Text(
+                      'Advances, Bonuses & Adjustments',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    if (empTransactions.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          'No entries logged for this month.',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      )
+                    else
+                      for (final tx in empTransactions)
+                        Card(
+                          elevation: 0,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          color: const Color(0xFFF6F9F8),
+                          child: ListTile(
+                            dense: true,
+                            title: Text(
+                              '${tx.type.toUpperCase()} • ₹${tx.amount.toStringAsFixed(0)}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${tx.date}${tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            trailing: (_canLogTx && !isMonthLocked)
+                                ? IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 19, color: Colors.red),
+                                    onPressed: () async {
+                                      await _payrollService.deleteTransaction(
+                                        widget.store.storeId,
+                                        tx.txId,
+                                      );
+                                      if (!ctx.mounted) return;
+                                      Navigator.of(ctx).pop();
+                                      _toast('Removed transaction entry.');
+                                    },
+                                  )
+                                : null,
+                          ),
+                        ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Daily Attendance Record',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    if (sortedAtt.isEmpty)
+                      const Text(
+                        'No attendance records for this month.',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      )
+                    else
+                      for (final a in sortedAtt)
+                        Card(
+                          elevation: 0,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: const BorderSide(color: Color(0xFFE0E8E5)),
+                          ),
+                          child: ListTile(
+                            dense: true,
+                            title: Text(
+                              '${AttendanceService.formatDateKeyWithDay(a.date)} • ${a.status.toUpperCase()}${a.isManualOverride ? " (Manual)" : ""}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              'In ${a.punchInTime != null ? AttendanceService.formatTime24(a.punchInTime!) : "--:--"} • Out ${a.punchOutTime != null ? AttendanceService.formatTime24(a.punchOutTime!) : "Auto"} • Net ${a.workedHours.toStringAsFixed(1)}h • Brk ${a.breakMinutes}m • Late ${a.lateMinutes}m • Early ${a.earlyLeaveMinutes}m • OT ${a.overtimeMinutes}m',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -319,6 +504,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                 );
                               }
                             }
+
+                            final empByUid = <String, EmployeeModel>{
+                              for (final e in employees) e.uid: e,
+                            };
 
                             final totalNet = slips.fold<double>(
                               0,
@@ -482,6 +671,22 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                           color: Color(0xFFDCE5E2)),
                                     ),
                                     child: ListTile(
+                                      onTap: () {
+                                        final emp = empByUid[slip.uid];
+                                        if (emp == null) return;
+                                        _openStaffMonthlyRecordSheet(
+                                          emp: emp,
+                                          slip: slip,
+                                          monthKey: monthKey,
+                                          isMonthLocked: isMonthLocked,
+                                          empAttendance: allAtt
+                                              .where((a) => a.uid == slip.uid)
+                                              .toList(),
+                                          empTransactions: allTx
+                                              .where((t) => t.uid == slip.uid)
+                                              .toList(),
+                                        );
+                                      },
                                       title: Text(
                                         '${slip.employeeName} (@${slip.username})',
                                         style: const TextStyle(
