@@ -37,9 +37,9 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     String selectedType = existing?.type ?? 'holiday';
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
     int openH = existing?.actualOpenHour ?? 10;
-    int openM = existing?.actualOpenMinute ?? 0;
+    final int openM = existing?.actualOpenMinute ?? 0;
     int closeH = existing?.actualCloseHour ?? 21;
-    int closeM = existing?.actualCloseMinute ?? 0;
+    final int closeM = existing?.actualCloseMinute ?? 0;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -52,7 +52,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  value: selectedType,
+                  initialValue: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'Day Type',
                     border: OutlineInputBorder(),
