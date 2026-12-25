@@ -338,11 +338,12 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     required Color accent,
     required IconData icon,
     required String title,
+    required String summary,
     required List<String> points,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -358,31 +359,65 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: accent),
-              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 18, color: accent),
+              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: accent,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: accent,
+                      ),
+                    ),
+                    Text(
+                      summary,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           for (final p in points)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '• $p',
-                style: const TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  color: Colors.black87,
-                ),
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '• ',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: accent,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      p,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.38,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -390,7 +425,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     );
   }
 
-  void _showHelpGuide(BuildContext context) {
+  void _showHelpGuide(BuildContext context, {required bool isAdminOrMgr}) {
+    String selectedTopic = 'all';
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -399,132 +436,272 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.82,
-        minChildSize: 0.45,
-        maxChildSize: 0.94,
-        builder: (ctx, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [_teal, _navy],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.support_agent_rounded,
-                        color: Colors.white, size: 26),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'ShopRoll Help Center',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'Payroll, Grace Pool, Milestones & Floor Guide',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded,
-                          color: Colors.white70),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: ListView(
-                  controller: scrollCtrl,
-                  children: [
-                    _helpSectionCard(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final sections = isAdminOrMgr
+              ? <({String topic, Widget card})>[
+                  (
+                    topic: 'attendance',
+                    card: _helpSectionCard(
                       accent: _teal,
                       icon: Icons.login_rounded,
-                      title: 'Daily Punch-In, Breaks & Punch-Out',
+                      title: 'Daily Floor, GPS & Breaks',
+                      summary: 'Live check-ins, offline queue & shift timers',
                       points: const [
-                        'Punch in inside the store GPS radius; offline punches queue and sync once connectivity returns.',
-                        'Use Start Break / End Break during lunch so break minutes are subtracted from net hours.',
-                        'Time worked beyond shift + buffer queues for Admin/Manager Overtime approval.',
+                        'Punch In Now checks store geofence GPS; if mobile data drops, punches queue locally and sync automatically.',
+                        'Start Break / End Break tracks lunch or tea breaks so those minutes are deducted from net worked hours.',
+                        'Tap the calendar edit icon on any staff row to fix missing punch-outs or mark Paid Off, Leave, or Absent.',
+                        'Use Timing on the date bar for same-day late openings, early closings, or paid store holidays.',
                       ],
                     ),
-                    _helpSectionCard(
+                  ),
+                  (
+                    topic: 'payroll',
+                    card: _helpSectionCard(
                       accent: _navy,
                       icon: Icons.payments_outlined,
                       title: 'Monthly Fixed Payroll & Auto-OT',
+                      summary: 'Base pay, advances, PDF register & CSV',
                       points: const [
-                        'Every staff account uses Monthly Fixed Salary with shift-owned full/half-day thresholds.',
-                        'Auto-OT calculates automatically from Monthly Base Salary ÷ divisor days ÷ shift hours.',
-                        'Use the floating Add Advance button for advances, bonuses, deductions, or round-offs.',
+                        'All staff use Monthly Fixed Salary; full-day and half-day hour cutoffs are controlled per shift.',
+                        'Auto-OT computes from Monthly Base Salary ÷ divisor days (30, calendar, or working days) ÷ shift hours.',
+                        'Use the floating Add Advance button to log advances, bonuses, deductions, or month-end round-offs.',
+                        'Tap any staff card to open Month Record for daily punches, grace pool meter, and individual PDF Slip.',
                       ],
                     ),
-                    _helpSectionCard(
+                  ),
+                  (
+                    topic: 'rules',
+                    card: _helpSectionCard(
                       accent: const Color(0xFFB45309),
                       icon: Icons.timer_outlined,
                       title: 'Grace Pool Unlock & Lock-Time Penalty',
+                      summary: 'Attendance gate, overrides & snapshot locking',
                       points: const [
-                        'Grace minutes unlock once attended equivalent (Present + 0.5 × Half Day) meets the store minimum.',
-                        'Staff grace defaults to the store setting unless overridden beside the field.',
-                        'Excess grace deductions apply only when the month is Locked.',
+                        'Grace minutes unlock only after attended equivalent (Present + 0.5 × Half Day) meets the store minimum.',
+                        'Staff grace inherits the store default unless overridden beside the field in Add/Edit Staff.',
+                        'Excess grace deductions stay ₹0 while live and apply only when Lock Month is enabled (if toggled on).',
+                        'Lock Month freezes a snapshot in Firestore so past months do not shift after edits.',
                       ],
                     ),
-                    _helpSectionCard(
+                  ),
+                  (
+                    topic: 'rules',
+                    card: _helpSectionCard(
                       accent: const Color(0xFF6D28D9),
                       icon: Icons.emoji_events_outlined,
                       title: 'On-Time Milestone Bonus',
+                      summary: 'Cumulative punctuality rewards',
                       points: const [
-                        'Qualifying days are cumulative Present days within shift morning grace (half days & manual edits excluded).',
-                        'Rewards either bonus grace minutes or a per-day INR milestone, shown live in payroll.',
+                        'Counts cumulative Present days within the shift morning grace window (half days and manual edits do not count).',
+                        'Can reward bonus grace minutes or a per-day INR milestone, shown live in payroll previews.',
                       ],
                     ),
-                    _helpSectionCard(
+                  ),
+                  (
+                    topic: 'device',
+                    card: _helpSectionCard(
                       accent: const Color(0xFF0F766E),
                       icon: Icons.admin_panel_settings_outlined,
-                      title: 'Floor Controls, Locking & Privacy',
+                      title: 'Alerts, Devices, Backups & Reset',
+                      summary: 'Approvals, store calendar & Day-1 launch',
                       points: const [
-                        'Open Holidays & Custom Store Hours in Store & Shifts to mark paid holidays or custom open/close times.',
-                        'Lock Month freezes a snapshot for Register PDF, CSV export, and individual PDF Slips.',
-                        'Employees view their own summary privately in My Payroll with a Show/Hide toggle.',
+                        'The top-bar Bell icon groups pending OT approvals, phone-binding requests, birthdays, and missing punch-outs.',
+                        'Open Holidays & Custom Store Hours in Store & Shifts to launch the full-screen calendar drawer.',
+                        'Export a .JSON backup before running Reset Test Data for Fresh Launch; test users can be deleted anytime.',
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ]
+              : <({String topic, Widget card})>[
+                  (
+                    topic: 'attendance',
+                    card: _helpSectionCard(
+                      accent: _teal,
+                      icon: Icons.login_rounded,
+                      title: 'Punching In, Breaks & Punching Out',
+                      summary: 'Your daily floor routine',
+                      points: const [
+                        'Stand inside the store area and tap Punch In Now. If network drops, your punch is saved and syncs later.',
+                        'Tap Start Break when stepping away and End Break when returning so net hours stay accurate.',
+                        'Tap Punch Out at closing. Extra time past your shift + buffer goes to Admin/Manager for OT approval.',
+                      ],
+                    ),
+                  ),
+                  (
+                    topic: 'payroll',
+                    card: _helpSectionCard(
+                      accent: _navy,
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'My Payroll, Privacy & PDF Slip',
+                      summary: 'Checking monthly attendance & pay',
+                      points: const [
+                        'Open the My Payroll tab to view Present, Half Day, Absent, Extra Hrs, and approved Overtime for any month.',
+                        'Amounts are masked by default—tap Show Amounts when you want to view your net figure.',
+                        'Tap Download PDF Payslip to save or print your monthly slip (when enabled by your store).',
+                      ],
+                    ),
+                  ),
+                  (
+                    topic: 'rules',
+                    card: _helpSectionCard(
+                      accent: const Color(0xFFB45309),
+                      icon: Icons.hourglass_bottom_rounded,
+                      title: 'How Grace Pool Unlock Works',
+                      summary: 'Reaching your monthly grace allowance',
+                      points: const [
+                        'Your grace pool unlocks once Present + (0.5 × Half Day) reaches your store’s minimum day target.',
+                        'The banner in My Payroll counts down remaining days and switches to Used Today / Total Used / Remaining once unlocked.',
+                      ],
+                    ),
+                  ),
+                  (
+                    topic: 'rules',
+                    card: _helpSectionCard(
+                      accent: const Color(0xFF6D28D9),
+                      icon: Icons.emoji_events_outlined,
+                      title: 'On-Time Milestone Bonus',
+                      summary: 'Earning consistency rewards',
+                      points: const [
+                        'Arriving as Present within your shift’s morning grace builds toward the monthly on-time milestone.',
+                        'Half days and manual admin edits do not count toward the on-time milestone.',
+                      ],
+                    ),
+                  ),
+                  (
+                    topic: 'device',
+                    card: _helpSectionCard(
+                      accent: const Color(0xFF0F766E),
+                      icon: Icons.smartphone_rounded,
+                      title: 'Phone Binding, PIN & Auto-Logout',
+                      summary: 'Account security & troubleshooting',
+                      points: const [
+                        'Staff accounts bind to one approved phone; switching phones requires Admin approval.',
+                        'For security, employee sessions auto-sign out after 15 minutes of inactivity.',
+                        'If you forget your PIN or see a wrong punch/missing out, ask your Manager or Admin to fix it on Today.',
+                      ],
+                    ),
+                  ),
+                ];
+
+          final visible = selectedTopic == 'all'
+              ? sections
+              : sections.where((s) => s.topic == selectedTopic).toList();
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.85,
+            minChildSize: 0.5,
+            maxChildSize: 0.95,
+            builder: (ctx, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.black26,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [_teal, _navy],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.support_agent_rounded,
+                            color: Colors.white, size: 26),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAdminOrMgr
+                                    ? 'Admin & Manager Help Center'
+                                    : 'Employee Help Center',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                isAdminOrMgr
+                                    ? 'Payroll, Grace Lock, Milestones & Store Controls'
+                                    : 'Punches, Grace Countdown, Payslips & Phone Lock',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded,
+                              color: Colors.white70),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final entry in const [
+                          ('all', 'All Topics'),
+                          ('attendance', 'Attendance'),
+                          ('payroll', 'Payroll'),
+                          ('rules', 'Grace & Bonus'),
+                          ('device', 'Account & Ops'),
+                        ]) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(
+                                entry.$2,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: selectedTopic == entry.$1,
+                              selectedColor: const Color(0xFFD6ECE8),
+                              onSelected: (_) =>
+                                  setSheetState(() => selectedTopic = entry.$1),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollCtrl,
+                      children: [
+                        for (final item in visible) item.card,
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1235,9 +1412,14 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                               ),
                             ),
                           IconButton(
-                            tooltip: 'Help Center',
+                            tooltip: isAdminOrMgr
+                                ? 'Admin Help Center'
+                                : 'Employee Help Center',
                             icon: const Icon(Icons.help_outline_rounded),
-                            onPressed: () => _showHelpGuide(context),
+                            onPressed: () => _showHelpGuide(
+                              context,
+                              isAdminOrMgr: isAdminOrMgr,
+                            ),
                           ),
                           IconButton(
                             tooltip: 'Release Log ($kAppVersion)',
