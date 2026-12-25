@@ -43,47 +43,84 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
     setState(() => _selectedMonth = next);
   }
 
-  ShiftModel? _resolveShift(List<ShiftModel> shifts) {
-    for (final s in shifts) {
-      if (s.shiftId == widget.employee.shiftId) return s;
-    }
-    return shifts.isNotEmpty ? shifts.first : null;
+  String _maskMoney(double value) {
+    if (!_revealAmounts) return '₹••••';
+    return '₹${value.toStringAsFixed(0)}';
   }
 
-  String _money(double val) =>
-      _revealAmounts ? '₹${val.toStringAsFixed(0)}' : '₹••••';
+  String _friendlyStatusLabel(String status) {
+    switch (status.toLowerCase()) {
+      case 'present':
+        return 'Present';
+      case 'half_day':
+        return 'Half Day';
+      case 'absent':
+        return 'Absent';
+      case 'paid_off':
+        return 'Paid Off';
+      case 'leave':
+        return 'Paid Leave';
+      default:
+        return status.replaceAll('_', ' ');
+    }
+  }
 
-  Widget _statChip(String label, String value, Color fg, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        '$label: $value',
-        style: TextStyle(
-          color: fg,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'present':
+        return const Color(0xFF0F766E);
+      case 'half_day':
+        return const Color(0xFFB45309);
+      case 'absent':
+        return const Color(0xFFB91C1C);
+      case 'paid_off':
+      case 'leave':
+        return const Color(0xFF1D4ED8);
+      default:
+        return const Color(0xFF475569);
+    }
+  }
+
+  String _formatAttendanceDetail(AttendanceModel a) {
+    final inStr = a.punchInTime != null
+        ? AttendanceService.formatTime24(a.punchInTime!)
+        : '--:--';
+    final outStr = a.punchOutTime != null
+        ? AttendanceService.formatTime24(a.punchOutTime!)
+        : 'Not Punched Out';
+
+    final parts = <String>[
+      'Punch In $inStr',
+      'Punch Out $outStr',
+      'Worked ${a.workedHours.toStringAsFixed(1)}h',
+      if (a.breakMinutes > 0) 'Break ${a.breakMinutes}m',
+      if (a.lateMinutes > 0) 'Late Arrival ${a.lateMinutes}m',
+      if (a.earlyLeaveMinutes > 0) 'Left Early ${a.earlyLeaveMinutes}m',
+      if (a.overtimeMinutes > 0) 'Overtime ${a.overtimeMinutes}m',
+      if (a.isManualOverride) 'Edited by Admin',
+    ];
+    return parts.join(' • ');
   }
 
   @override
   Widget build(BuildContext context) {
     final monthKey = PayrollService.formatMonthKey(_selectedMonth);
     final now = DateTime.now();
-    final todayKey = AttendanceService.formatDateKey(now);
     final isCurrentMonth =
         _selectedMonth.year == now.year && _selectedMonth.month == now.month;
-    final canViewEarnings = widget.store.showEarningsToEmployees;
 
     return StreamBuilder<List<ShiftModel>>(
       stream: _storeService.streamShifts(widget.store.storeId),
       builder: (context, shiftSnap) {
         final shifts = shiftSnap.data ?? const <ShiftModel>[];
+        ShiftModel? myShift;
+        for (final s in shifts) {
+          if (s.shiftId == widget.employee.shiftId) {
+            myShift = s;
+            break;
+          }
+        }
+        myShift ??= shifts.isNotEmpty ? shifts.first : null;
 
         return StreamBuilder<LockedSlipMap>(
           stream: _payrollService.streamLockedMonthSnapshots(
@@ -101,9 +138,10 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                 monthKey,
               ),
               builder: (context, attSnap) {
-                final allAtt = attSnap.data ?? const <AttendanceModel>[];
-                final empAtt =
-                    allAtt.where((a) => a.uid == widget.employee.uid).toList();
+                final myAtt = (attSnap.data ?? const <AttendanceModel>[])
+                    .where((a) => a.uid == widget.employee.uid)
+                    .toList()
+                  ..sort((a, b) => b.date.compareTo(a.date));
 
                 return StreamBuilder<DayOverrideMap>(
                   stream: _payrollService.streamMonthlyDayOverrides(
@@ -120,61 +158,48 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                         monthKey,
                       ),
                       builder: (context, txSnap) {
-                        final empTx = (txSnap.data ??
-                                const <StaffTransactionModel>[])
-                            .where((t) => t.uid == widget.employee.uid)
-                            .toList();
+                        final myTx =
+                            (txSnap.data ?? const <StaffTransactionModel>[])
+                                .where((t) => t.uid == widget.employee.uid)
+                                .toList();
 
-                        final lockedSlip = lockedMap[widget.employee.uid];
-                        final slip = lockedSlip ??
+                        final slip = lockedMap[widget.employee.uid] ??
                             _payrollService.calculateEmployeePayroll(
                               store: widget.store,
                               emp: widget.employee,
-                              shift: _resolveShift(shifts),
+                              shift: myShift,
                               monthKey: monthKey,
-                              allAttendance: allAtt,
-                              allTransactions: empTx,
+                              allAttendance: myAtt,
+                              allTransactions: myTx,
                               dayOverrides: overrides,
                               isMonthLocked: isMonthLocked,
                             );
 
-                        int usedTodayPool = 0;
-                        int totalPoolUsed = 0;
-                        for (final a in empAtt) {
-                          final dayPool = a.lateMinutes +
-                              a.earlyLeaveMinutes +
-                              a.breakMinutes;
-                          totalPoolUsed += dayPool;
-                          if (a.date == todayKey) usedTodayPool += dayPool;
-                        }
-
-                        final targetPoolMinutes =
-                            widget.employee.monthlyGraceMinutes > 0
-                                ? widget.employee.monthlyGraceMinutes
-                                : widget.store.defaultMonthlyGraceMinutes;
-                        final minDays =
-                            widget.store.minDaysForFullGracePool.clamp(1, 31);
                         final attendedEquivalent =
                             slip.presentDays + (slip.halfDays * 0.5);
+                        final minDays =
+                            widget.store.minDaysForFullGracePool.clamp(1, 31);
                         final isPoolUnlocked = attendedEquivalent >= minDays;
                         final daysRemaining =
                             (minDays - attendedEquivalent).clamp(0.0, 31.0);
-                        final daysRemainingLabel = daysRemaining % 1 == 0
-                            ? daysRemaining.toInt().toString()
-                            : daysRemaining.toStringAsFixed(1);
-
-                        final remainingPool = (targetPoolMinutes - totalPoolUsed)
-                            .clamp(0, targetPoolMinutes);
-                        final unlockRatio =
-                            (attendedEquivalent / minDays).clamp(0.0, 1.0);
-                        final usageRatio = targetPoolMinutes > 0
-                            ? (totalPoolUsed / targetPoolMinutes)
-                                .clamp(0.0, 1.0)
+                        final graceUsed = myAtt.fold<int>(
+                          0,
+                          (sum, a) =>
+                              sum +
+                              a.lateMinutes +
+                              a.earlyLeaveMinutes +
+                              a.breakMinutes,
+                        );
+                        final graceLimit = slip.graceMinutesAllowed;
+                        final graceLeft =
+                            (graceLimit - graceUsed).clamp(0, graceLimit);
+                        final graceProgress = graceLimit > 0
+                            ? (graceUsed / graceLimit).clamp(0.0, 1.0)
                             : 0.0;
 
-                        final extraHoursWorked =
-                            (slip.totalNetWorkedHours + slip.weeklyOffExtraHours)
-                                .toStringAsFixed(1);
+                        final extraHours =
+                            (slip.totalNetWorkedHours - (slip.presentDays * 8))
+                                .clamp(0.0, 999.0);
 
                         return ListView(
                           padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
@@ -197,7 +222,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.fromLTRB(
-                                        10, 12, 10, 16),
+                                        10, 14, 10, 16),
                                     decoration: const BoxDecoration(
                                       gradient: LinearGradient(
                                         colors: [_teal, _navy],
@@ -223,10 +248,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                               child: Column(
                                                 children: [
                                                   Text(
-                                                    canViewEarnings
-                                                        ? 'My Payroll • $monthKey'
-                                                        : 'My Attendance • $monthKey',
-                                                    textAlign: TextAlign.center,
+                                                    'My Attendance • $monthKey',
                                                     style: const TextStyle(
                                                       color: Colors.white,
                                                       fontSize: 17,
@@ -234,7 +256,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                           FontWeight.bold,
                                                     ),
                                                   ),
-                                                  const SizedBox(height: 3),
+                                                  const SizedBox(height: 4),
                                                   Container(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -250,7 +272,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                               99),
                                                     ),
                                                     child: Text(
-                                                      lockedSlip != null
+                                                      isMonthLocked
                                                           ? 'LOCKED PAYSLIP'
                                                           : 'MONTHLY FIXED',
                                                       style: const TextStyle(
@@ -277,39 +299,6 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                             ),
                                           ],
                                         ),
-                                        if (canViewEarnings) ...[
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            _money(slip.netPayable),
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 30,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 6),
-                                          FilledButton.tonalIcon(
-                                            style: FilledButton.styleFrom(
-                                              backgroundColor: Colors.white24,
-                                              foregroundColor: Colors.white,
-                                            ),
-                                            onPressed: () => setState(
-                                              () => _revealAmounts =
-                                                  !_revealAmounts,
-                                            ),
-                                            icon: Icon(
-                                              _revealAmounts
-                                                  ? Icons.visibility_off_rounded
-                                                  : Icons.visibility_rounded,
-                                              size: 18,
-                                            ),
-                                            label: Text(
-                                              _revealAmounts
-                                                  ? 'Hide Amounts'
-                                                  : 'Show Amounts',
-                                            ),
-                                          ),
-                                        ],
                                       ],
                                     ),
                                   ),
@@ -323,51 +312,42 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                           spacing: 8,
                                           runSpacing: 8,
                                           children: [
-                                            _statChip(
-                                              'Present',
-                                              '${slip.presentDays}',
+                                            _countPill(
+                                              'Present: ${slip.presentDays}',
                                               const Color(0xFF0F766E),
                                               const Color(0xFFCCFBF1),
                                             ),
-                                            _statChip(
-                                              'Half Day',
-                                              '${slip.halfDays}',
+                                            _countPill(
+                                              'Half Day: ${slip.halfDays}',
                                               const Color(0xFFB45309),
                                               const Color(0xFFFEF3C7),
                                             ),
-                                            _statChip(
-                                              'Absent',
-                                              '${slip.absentDays}',
+                                            _countPill(
+                                              'Absent: ${slip.absentDays}',
                                               const Color(0xFFB91C1C),
                                               const Color(0xFFFEE2E2),
                                             ),
-                                            _statChip(
-                                              'Extra Hrs',
-                                              '${extraHoursWorked}h',
+                                            _countPill(
+                                              'Extra Hrs: ${extraHours.toStringAsFixed(1)}h',
                                               _navy,
                                               const Color(0xFFE8EEF5),
                                             ),
-                                            _statChip(
-                                              'Overtime',
-                                              '${slip.totalOvertimeMinutes}m',
+                                            _countPill(
+                                              'Overtime: ${slip.totalOvertimeMinutes}m',
                                               const Color(0xFF6D28D9),
                                               const Color(0xFFEDE9FE),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: 12),
                                         Container(
                                           padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
-                                            color: isPoolUnlocked
-                                                ? const Color(0xFFE6F4F1)
-                                                : const Color(0xFFFFFBEB),
+                                            color: const Color(0xFFFFFBEB),
                                             borderRadius:
                                                 BorderRadius.circular(14),
                                             border: Border.all(
-                                              color: isPoolUnlocked
-                                                  ? const Color(0xFFB7DFD7)
-                                                  : const Color(0xFFFDE68A),
+                                              color: const Color(0xFFFCD34D),
                                             ),
                                           ),
                                           child: Column(
@@ -376,32 +356,23 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                             children: [
                                               Row(
                                                 children: [
-                                                  Icon(
-                                                    isPoolUnlocked
-                                                        ? Icons
-                                                            .verified_rounded
-                                                        : Icons
-                                                            .hourglass_bottom_rounded,
+                                                  const Icon(
+                                                    Icons.hourglass_bottom_rounded,
                                                     size: 18,
-                                                    color: isPoolUnlocked
-                                                        ? _teal
-                                                        : const Color(
-                                                            0xFFB45309),
+                                                    color: Color(0xFFB45309),
                                                   ),
                                                   const SizedBox(width: 8),
                                                   Expanded(
                                                     child: Text(
                                                       isPoolUnlocked
-                                                          ? 'Grace Pool Unlocked (${targetPoolMinutes}m)'
-                                                          : 'Be present $daysRemainingLabel more days to activate ${targetPoolMinutes}m grace minutes',
-                                                      style: TextStyle(
+                                                          ? 'Grace Pool Active: ${graceLeft}m left of ${graceLimit}m'
+                                                          : 'Be present ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} more days to activate ${graceLimit}m grace minutes',
+                                                      style: const TextStyle(
                                                         fontWeight:
                                                             FontWeight.bold,
-                                                        fontSize: 13,
-                                                        color: isPoolUnlocked
-                                                            ? _teal
-                                                            : const Color(
-                                                                0xFF92400E),
+                                                        fontSize: 13.5,
+                                                        color:
+                                                            Color(0xFF78350F),
                                                       ),
                                                     ),
                                                   ),
@@ -413,69 +384,177 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                     BorderRadius.circular(99),
                                                 child: LinearProgressIndicator(
                                                   value: isPoolUnlocked
-                                                      ? usageRatio
-                                                      : unlockRatio,
+                                                      ? graceProgress
+                                                      : (attendedEquivalent /
+                                                              minDays)
+                                                          .clamp(0.0, 1.0),
                                                   minHeight: 7,
                                                   backgroundColor:
-                                                      Colors.black12,
+                                                      const Color(0xFFE5E7EB),
                                                   valueColor:
-                                                      AlwaysStoppedAnimation<
+                                                      const AlwaysStoppedAnimation<
                                                           Color>(
-                                                    isPoolUnlocked
-                                                        ? (usageRatio >= 1.0
-                                                            ? const Color(
-                                                                0xFFB91C1C)
-                                                            : _teal)
-                                                        : const Color(
-                                                            0xFFD97706),
+                                                    Color(0xFFD97706),
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(height: 8),
+                                              const SizedBox(height: 6),
                                               Text(
-                                                isPoolUnlocked
-                                                    ? 'Used Today: ${usedTodayPool}m  •  Total Used: ${totalPoolUsed}m  •  Remaining: ${remainingPool}m'
-                                                    : 'Progress: ${attendedEquivalent % 1 == 0 ? attendedEquivalent.toInt() : attendedEquivalent.toStringAsFixed(1)} / $minDays days (Half day = 0.5)  •  Pool Used So Far: ${totalPoolUsed}m',
+                                                'Progress: ${attendedEquivalent % 1 == 0 ? attendedEquivalent.toInt() : attendedEquivalent.toStringAsFixed(1)} / $minDays days (Half day = 0.5) • Grace Used: ${graceUsed}m',
                                                 style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.black87,
+                                                  fontSize: 11.5,
+                                                  color: Color(0xFF78350F),
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                        if (canViewEarnings) ...[
-                                          const SizedBox(height: 12),
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              minimumSize:
-                                                  const Size.fromHeight(44),
-                                              foregroundColor: _teal,
-                                              side: const BorderSide(
-                                                  color: _teal),
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
+                                        const SizedBox(height: 12),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Net Payable: ${_maskMoney(slip.netPayable)}',
+                                                style: const TextStyle(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: _navy,
+                                                ),
                                               ),
                                             ),
+                                            TextButton.icon(
+                                              onPressed: () => setState(() =>
+                                                  _revealAmounts =
+                                                      !_revealAmounts),
+                                              icon: Icon(
+                                                _revealAmounts
+                                                    ? Icons.visibility_off_rounded
+                                                    : Icons.visibility_rounded,
+                                                size: 18,
+                                              ),
+                                              label: Text(_revealAmounts
+                                                  ? 'Hide Amounts'
+                                                  : 'Show Amounts'),
+                                            ),
+                                          ],
+                                        ),
+                                        if (widget.store.allowEmployeePdfSlip)
+                                          OutlinedButton.icon(
                                             onPressed: () => _payrollService
                                                 .printOrDownloadPayslipPdf(
                                               store: widget.store,
                                               slip: slip,
-                                              empTransactions: empTx,
+                                              empTransactions: myTx,
                                             ),
                                             icon: const Icon(
                                                 Icons.picture_as_pdf_rounded),
                                             label: const Text(
                                                 'Download PDF Payslip'),
                                           ),
-                                        ],
                                       ],
                                     ),
                                   ),
                                 ],
                               ),
                             ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Daily Attendance Log',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: _navy,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            if (myAtt.isEmpty)
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: _surfaceBorder),
+                                ),
+                                child: const Text(
+                                  'No attendance records for this month yet.',
+                                  style: TextStyle(color: Colors.black54),
+                                ),
+                              )
+                            else
+                              for (final a in myAtt) ...[
+                                Builder(
+                                  builder: (context) {
+                                    final stColor = _statusColor(a.status);
+                                    final prettyDate = AttendanceService
+                                        .formatDateKeyWithDay(a.date)
+                                        .replaceFirst(',', ', ');
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border(
+                                          left: BorderSide(
+                                              color: stColor, width: 4),
+                                          top: const BorderSide(
+                                              color: _surfaceBorder),
+                                          right: const BorderSide(
+                                              color: _surfaceBorder),
+                                          bottom: const BorderSide(
+                                              color: _surfaceBorder),
+                                        ),
+                                      ),
+                                      child: ListTile(
+                                        dense: true,
+                                        title: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                prettyDate,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    stColor.withValues(alpha: 0.14),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                _friendlyStatusLabel(a.status),
+                                                style: TextStyle(
+                                                  color: stColor,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        subtitle: Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 4),
+                                          child: Text(
+                                            _formatAttendanceDetail(a),
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
                           ],
                         );
                       },
@@ -487,6 +566,24 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
           },
         );
       },
+    );
+  }
+
+  Widget _countPill(String text, Color fg, Color bg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: fg,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
