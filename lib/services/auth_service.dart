@@ -189,7 +189,6 @@ class AuthService {
         contactNumber: mobileNumber.trim(),
         latitude: latitude,
         longitude: longitude,
-        payrollType: payrollType,
       );
 
       final defaultShift = ShiftModel(
