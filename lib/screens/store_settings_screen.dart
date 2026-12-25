@@ -32,6 +32,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late TextEditingController _radiusCtrl;
   late TextEditingController _otBufferCtrl;
   late TextEditingController _graceCtrl;
+  late TextEditingController _latePenaltyCtrl;
 
   late int _autoCloseHour;
   late int _autoCloseMinute;
@@ -60,6 +61,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _otBufferCtrl = TextEditingController(text: s.otBufferMinutes.toString());
     _graceCtrl =
         TextEditingController(text: s.defaultMonthlyGraceMinutes.toString());
+    _latePenaltyCtrl =
+        TextEditingController(text: s.latePenaltyPerDay.toStringAsFixed(0));
     _autoCloseHour = s.autoCloseHour;
     _autoCloseMinute = s.autoCloseMinute;
     _selectedPayrollType = s.pendingPayrollType ?? s.payrollType;
@@ -80,6 +83,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _radiusCtrl.dispose();
     _otBufferCtrl.dispose();
     _graceCtrl.dispose();
+    _latePenaltyCtrl.dispose();
     super.dispose();
   }
 
@@ -188,6 +192,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             (int.tryParse(_otBufferCtrl.text) ?? 30).clamp(0, 180),
         defaultMonthlyGraceMinutes:
             (int.tryParse(_graceCtrl.text) ?? 180).clamp(0, 1440),
+        latePenaltyPerDay:
+            (double.tryParse(_latePenaltyCtrl.text) ?? 0.0).clamp(0.0, 10000.0),
         payrollType: activeType,
         pendingPayrollType: pendingType,
         pendingPayrollEffectiveMonth: pendingEffMonth,
@@ -279,10 +285,10 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           Text(
             isHourly
                 ? '• Base pay = Net worked hours (excluding breaks) + paid holidays/offs × shift hours.\n'
-                    '• Missing punch-outs hold pay at 0h until edited by Admin/Manager.\n'
-                    '• Hourly rate = (Monthly Base ÷ Divisor Days) ÷ Shift Hours.'
+                    '• No late-day penalty (hourly pay already reflects actual hours).\n'
+                    '• Missing punch-outs hold pay at 0h until edited by Admin/Manager.'
                 : '• Base pay = (Present + 0.5×Half + Paid Offs + Holidays + Leaves) × (Monthly Base ÷ Divisor Days).\n'
-                    '• Late + early-leave minutes pool against Monthly Shortfall Grace (${_graceCtrl.text}m).\n'
+                    '• Late penalty = Late occurrences after grace × ₹${_latePenaltyCtrl.text.trim().isEmpty ? "0" : _latePenaltyCtrl.text.trim()}/day.\n'
                     '• Past missing punch-outs auto-cap at scheduled shift close.',
             style: const TextStyle(fontSize: 11.5, height: 1.35),
           ),
@@ -447,6 +453,19 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   ),
                 ],
               ),
+              if (_selectedPayrollType == 'monthly') ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _latePenaltyCtrl,
+                  enabled: widget.isAdmin,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Late Penalty per Late Day (₹, default 0)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 value: _divisorMode,
