@@ -52,7 +52,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: selectedType,
+                  value: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'Day Type',
                     border: OutlineInputBorder(),
@@ -151,6 +151,8 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
         'actualCloseMinute': isCustom ? closeM : null,
       });
     }
+
+    reasonCtrl.dispose();
   }
 
   @override
