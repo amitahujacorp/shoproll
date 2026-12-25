@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../models/store_model.dart';
@@ -88,7 +89,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     return _overridesCollection().doc(dateKey);
   }
 
-  Stream> _streamOverrides(String monthKey) {
+  Stream _streamOverrides(String monthKey) {
     return _overridesCollection()
         .where('monthKey', isEqualTo: monthKey)
         .snapshots(includeMetadataChanges: true)
@@ -244,7 +245,10 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
         child: StreamBuilder(
           stream: _streamOverrides(monthKey),
           builder: (context, snap) {
-            final overrides = snap.data ?? const <String, _DayOverrideEntry>{};
+            final rawData = snap.data;
+            final overrides = rawData is Map
+                ? rawData.cast<String, _DayOverrideEntry>()
+                : const <String, _DayOverrideEntry>{};
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
