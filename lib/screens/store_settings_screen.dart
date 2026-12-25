@@ -41,6 +41,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late bool _allowMgrTx;
   late bool _allowMgrEdits;
   late bool _requireOtApproval;
+  late bool _showEarningsToEmployees;
 
   bool _capturingGps = false;
   bool _saving = false;
@@ -67,6 +68,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _allowMgrTx = s.allowManagerTransactions;
     _allowMgrEdits = s.allowManagerPunchEdits;
     _requireOtApproval = s.requireOvertimeApproval;
+    _showEarningsToEmployees = s.showEarningsToEmployees;
   }
 
   @override
@@ -194,6 +196,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         allowManagerTransactions: _allowMgrTx,
         allowManagerPunchEdits: _allowMgrEdits,
         requireOvertimeApproval: _requireOtApproval,
+        showEarningsToEmployees: _showEarningsToEmployees,
       );
 
       await _storeService.updateStoreSettings(updated);
@@ -226,6 +229,77 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     } finally {
       if (mounted) setState(() => _exportingBackup = false);
     }
+  }
+
+  Widget _buildModeRulesPreview(String nextMonth) {
+    final isHourly = _selectedPayrollType == 'hourly';
+    final isScheduledSwitch = _selectedPayrollType != widget.store.payrollType;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isHourly ? const Color(0xFFEFF6FF) : const Color(0xFFE6F4F1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isHourly ? const Color(0xFFBFDBFE) : const Color(0xFFB7DFD7),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isHourly
+                    ? Icons.schedule_rounded
+                    : Icons.calendar_month_rounded,
+                size: 18,
+                color: isHourly
+                    ? const Color(0xFF1E3A8A)
+                    : const Color(0xFF0B5E58),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isHourly
+                      ? 'Hourly Mode Rules (Net Hours × Hourly Rate)'
+                      : 'Monthly Fixed Mode Rules (Payable Days × Per-Day Rate)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                    color: isHourly
+                        ? const Color(0xFF1E3A8A)
+                        : const Color(0xFF0B5E58),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isHourly
+                ? '• Base pay = Net worked hours (excluding breaks) + paid holidays/offs × shift hours.\n'
+                    '• Missing punch-outs hold pay at 0h until edited by Admin/Manager.\n'
+                    '• Hourly rate = (Monthly Base ÷ Divisor Days) ÷ Shift Hours.'
+                : '• Base pay = (Present + 0.5×Half + Paid Offs + Holidays + Leaves) × (Monthly Base ÷ Divisor Days).\n'
+                    '• Late + early-leave minutes pool against Monthly Shortfall Grace (${_graceCtrl.text}m).\n'
+                    '• Past missing punch-outs auto-cap at scheduled shift close.',
+            style: const TextStyle(fontSize: 11.5, height: 1.35),
+          ),
+          if (isScheduledSwitch) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Scheduled Transition: Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode begins $nextMonth-01 once you tap Save Store Settings.',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Colors.deepOrange.shade800,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -340,36 +414,26 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       }
                     : null,
               ),
-              const SizedBox(height: 6),
-              Text(
-                _selectedPayrollType != widget.store.payrollType
-                    ? 'Safe Transition (Option A): Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode starts $nextMonth-01.'
-                    : 'Active mode: ${widget.store.payrollType.toUpperCase()}. Late + early-out minutes pool against monthly grace and deduct at exact hourly rate.',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: _selectedPayrollType != widget.store.payrollType
-                      ? Colors.deepOrange.shade800
-                      : Colors.black54,
-                  fontWeight: _selectedPayrollType != widget.store.payrollType
-                      ? FontWeight.w600
-                      : FontWeight.normal,
-                ),
-              ),
+              const SizedBox(height: 10),
+              _buildModeRulesPreview(nextMonth),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _graceCtrl,
-                      enabled: widget.isAdmin,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Monthly Shortfall Grace (mins)',
-                        border: OutlineInputBorder(),
+                  if (_selectedPayrollType == 'monthly') ...[
+                    Expanded(
+                      child: TextField(
+                        controller: _graceCtrl,
+                        enabled: widget.isAdmin,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Monthly Shortfall Grace (mins)',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: TextField(
                       controller: _otBufferCtrl,
@@ -434,6 +498,18 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     : null,
               ),
               const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show Earnings Watch to Employees'),
+                subtitle: const Text(
+                  'When OFF, staff only see Present, Absent, Half Days, Break, Late & Early Leave minutes',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _showEarningsToEmployees,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _showEarningsToEmployees = v)
+                    : null,
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Require Approval for Overtime'),
