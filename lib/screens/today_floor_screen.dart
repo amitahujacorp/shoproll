@@ -86,6 +86,19 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }
 
+  bool _isOverduePastShiftEnd(ShiftModel shift, AttendanceModel? rec) {
+    if (!_isToday || rec == null || !rec.isClockedIn) return false;
+    final now = DateTime.now();
+    final scheduledEnd = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      shift.endHour,
+      shift.endMinute,
+    );
+    return now.difference(scheduledEnd).inMinutes > 30;
+  }
+
   Future<TimeOfDay?> _pickTime24(BuildContext ctx, TimeOfDay initial) {
     return showTimePicker(
       context: ctx,
@@ -147,6 +160,48 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     ShiftModel shift,
     AttendanceModel existingRecord,
   ) async {
+    final now = DateTime.now();
+    int totalBreak = existingRecord.breakMinutes;
+    if (existingRecord.isOnBreak && existingRecord.activeBreakStartTime != null) {
+      totalBreak += now
+          .difference(existingRecord.activeBreakStartTime!)
+          .inMinutes
+          .clamp(0, 300);
+    }
+
+    String netSummary = '--';
+    if (existingRecord.punchInTime != null) {
+      final netMins =
+          (now.difference(existingRecord.punchInTime!).inMinutes - totalBreak)
+              .clamp(0, 1440);
+      netSummary = '${netMins ~/ 60}h ${netMins % 60}m';
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Punch Out'),
+        content: Text(
+          'Punch out now at ${_fmtTime(now)}?\nNet worked: $netSummary (Break: ${totalBreak}m)',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFC2410C),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Punch Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     setState(() => _punchBusy = true);
     final res = await _attService.punchOut(
       employee: widget.currentUser,
@@ -468,6 +523,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     final isClockedIn = todayRec != null && todayRec.isClockedIn;
     final isCompleted = todayRec != null && todayRec.isCompleted;
     final isOnBreak = todayRec != null && todayRec.isOnBreak;
+    final isOverdue = _isOverduePastShiftEnd(shift, todayRec);
 
     int liveBreakMins = todayRec?.breakMinutes ?? 0;
     if (isOnBreak && todayRec.activeBreakStartTime != null) {
@@ -488,14 +544,18 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
     final statusBg = isOnBreak
         ? const Color(0xFFFEF3C7)
-        : (isClockedIn
-            ? const Color(0xFFDCFCE7)
-            : (isCompleted ? const Color(0xFFDBEAFE) : Colors.white24));
+        : (isOverdue
+            ? const Color(0xFFFEF3C7)
+            : (isClockedIn
+                ? const Color(0xFFDCFCE7)
+                : (isCompleted ? const Color(0xFFDBEAFE) : Colors.white24)));
     final statusFg = isOnBreak
         ? const Color(0xFFB45309)
-        : (isClockedIn
-            ? const Color(0xFF15803D)
-            : (isCompleted ? _navy : Colors.white));
+        : (isOverdue
+            ? const Color(0xFFB45309)
+            : (isClockedIn
+                ? const Color(0xFF15803D)
+                : (isCompleted ? _navy : Colors.white)));
 
     return Container(
       decoration: BoxDecoration(
@@ -557,9 +617,11 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   child: Text(
                     isOnBreak
                         ? 'ON BREAK'
-                        : (isClockedIn
-                            ? 'ON FLOOR'
-                            : (isCompleted ? 'SHIFT DONE' : 'NOT PUNCHED')),
+                        : (isOverdue
+                            ? 'OVERDUE OUT'
+                            : (isClockedIn
+                                ? 'ON FLOOR'
+                                : (isCompleted ? 'SHIFT DONE' : 'NOT PUNCHED'))),
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.bold,
@@ -1127,6 +1189,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     Color statusColor = const Color(0xFF64748B);
     String subLine =
         '${shift.name}${emp.isTestAccount ? " • TEST USER" : ""}';
+    final isOverdue = _isOverduePastShiftEnd(shift, rec);
 
     if (rec != null) {
       if (rec.status == 'paid_off') {
@@ -1148,8 +1211,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             'In: ${_fmtTime(rec.punchInTime)} • Break: ${rec.breakMinutes}m';
       } else if (rec.isClockedIn) {
         if (_isToday) {
-          statusText = 'ON FLOOR';
-          statusColor = const Color(0xFF15803D);
+          statusText = isOverdue ? 'OVERDUE OUT' : 'ON FLOOR';
+          statusColor =
+              isOverdue ? const Color(0xFFB45309) : const Color(0xFF15803D);
         } else {
           statusText = 'MISSING OUT';
           statusColor = const Color(0xFFB91C1C);
@@ -1167,13 +1231,19 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isOverdue ? const Color(0xFFFFFBEB) : Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border(
           left: BorderSide(color: statusColor, width: 4),
-          top: const BorderSide(color: _surfaceBorder),
-          right: const BorderSide(color: _surfaceBorder),
-          bottom: const BorderSide(color: _surfaceBorder),
+          top: BorderSide(
+            color: isOverdue ? const Color(0xFFFCD34D) : _surfaceBorder,
+          ),
+          right: BorderSide(
+            color: isOverdue ? const Color(0xFFFCD34D) : _surfaceBorder,
+          ),
+          bottom: BorderSide(
+            color: isOverdue ? const Color(0xFFFCD34D) : _surfaceBorder,
+          ),
         ),
       ),
       child: ListTile(
