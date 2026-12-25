@@ -47,16 +47,30 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
   bool _revealAmounts = false;
 
   late String _activeMonthKey;
-  late Stream<_PayrollBundle> _bundleStream;
+  StreamController<_PayrollBundle>? _bundleController;
+  List<StreamSubscription<dynamic>> _subs = const [];
 
   @override
   void initState() {
     super.initState();
     _activeMonthKey = PayrollService.formatMonthKey(_selectedMonth);
-    _bundleStream = _buildBundleStream(_activeMonthKey);
+    _bindMonthStream(_activeMonthKey);
   }
 
-  Stream<_PayrollBundle> _buildBundleStream(String monthKey) {
+  Future<void> _cancelSubscriptions() async {
+    final currentSubs = _subs;
+    _subs = const [];
+    for (final sub in currentSubs) {
+      await sub.cancel();
+    }
+    final ctrl = _bundleController;
+    _bundleController = null;
+    if (ctrl != null && !ctrl.isClosed) {
+      await ctrl.close();
+    }
+  }
+
+  void _bindMonthStream(String monthKey) {
     final storeId = widget.store.storeId;
     final shiftsStream = _storeService.streamShifts(storeId);
     final lockStream =
@@ -73,8 +87,8 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
     List<StaffTransactionModel> transactions = const [];
     DayOverrideMap overrides = const {};
 
-    late StreamController<_PayrollBundle> controller;
-    late List<StreamSubscription<dynamic>> subs;
+    final controller = StreamController<_PayrollBundle>.broadcast();
+    _bundleController = controller;
 
     void emit() {
       if (!controller.isClosed) {
@@ -90,51 +104,50 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
       }
     }
 
-    controller = StreamController<_PayrollBundle>.broadcast(
-      onListen: () {
-        subs = [
-          shiftsStream.listen((v) {
-            shifts = v;
-            emit();
-          }),
-          lockStream.listen((v) {
-            lockedMap = v;
-            emit();
-          }),
-          attStream.listen((v) {
-            attendance = v;
-            emit();
-          }),
-          txStream.listen((v) {
-            transactions = v;
-            emit();
-          }),
-          ovStream.listen((v) {
-            overrides = v;
-            emit();
-          }),
-        ];
-      },
-      onCancel: () async {
-        for (final sub in subs) {
-          await sub.cancel();
-        }
-      },
-    );
-
-    return controller.stream;
+    _subs = [
+      shiftsStream.listen((v) {
+        shifts = v;
+        emit();
+      }),
+      lockStream.listen((v) {
+        lockedMap = v;
+        emit();
+      }),
+      attStream.listen((v) {
+        attendance = v;
+        emit();
+      }),
+      txStream.listen((v) {
+        transactions = v;
+        emit();
+      }),
+      ovStream.listen((v) {
+        overrides = v;
+        emit();
+      }),
+    ];
   }
 
-  void _changeMonth(int delta) {
+  Future<void> _changeMonth(int delta) async {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
     final nextKey = PayrollService.formatMonthKey(next);
-    setState(() {
-      _selectedMonth = next;
-      if (nextKey != _activeMonthKey) {
-        _activeMonthKey = nextKey;
-        _bundleStream = _buildBundleStream(nextKey);
-      }
-    });
+    final monthChanged = nextKey != _activeMonthKey;
+
+    if (monthChanged) {
+      await _cancelSubscriptions();
+      if (!mounted) return;
+      _activeMonthKey = nextKey;
+      _bindMonthStream(nextKey);
+    }
+
+    if (!mounted) return;
+    setState(() => _selectedMonth = next);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_cancelSubscriptions());
+    super.dispose();
   }
 
   String _money(double val) =>
@@ -155,7 +168,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
         _selectedMonth.year == now.year && _selectedMonth.month == now.month;
 
     return StreamBuilder<_PayrollBundle>(
-      stream: _bundleStream,
+      stream: _bundleController?.stream,
       builder: (context, snap) {
         final bundle = snap.data;
         final monthTx = (bundle?.transactions ?? const <StaffTransactionModel>[])
