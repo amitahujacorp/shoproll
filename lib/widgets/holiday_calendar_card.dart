@@ -25,10 +25,13 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     return '$y-$m-$d';
   }
 
-  CollectionReference> _overridesCol() => _db
-      .collection('stores')
-      .doc(widget.store.storeId)
-      .collection('day_overrides');
+  DocumentReference> _overrideDoc(String dateKey) {
+    return _db
+        .collection('stores')
+        .doc(widget.store.storeId)
+        .collection('day_overrides')
+        .doc(dateKey);
+  }
 
   Future<void> _editDay(String dateKey, ShopDayOverrideModel? existing) async {
     String selectedType = existing?.type ?? 'holiday';
@@ -49,7 +52,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  value: selectedType,
+                  initialValue: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'Day Type',
                     border: OutlineInputBorder(),
@@ -115,7 +118,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
             if (existing != null)
               TextButton(
                 onPressed: () async {
-                  await _overridesCol().doc(dateKey).delete();
+                  await _overrideDoc(dateKey).delete();
                   if (ctx.mounted) Navigator.of(ctx).pop(false);
                 },
                 child: const Text('Clear'),
@@ -134,19 +137,19 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     );
 
     if (saved == true) {
-      final model = ShopDayOverrideModel(
-        dateKey: dateKey,
-        monthKey: dateKey.substring(0, 7),
-        type: selectedType,
-        reason: reasonCtrl.text.trim(),
-        hasLateOpen: selectedType == 'custom_timing',
-        actualOpenHour: selectedType == 'custom_timing' ? openH : null,
-        actualOpenMinute: selectedType == 'custom_timing' ? openM : null,
-        hasCustomClose: selectedType == 'custom_timing',
-        actualCloseHour: selectedType == 'custom_timing' ? closeH : null,
-        actualCloseMinute: selectedType == 'custom_timing' ? closeM : null,
-      );
-      await _overridesCol().doc(dateKey).set(model.toMap());
+      final isCustom = selectedType == 'custom_timing';
+      await _overrideDoc(dateKey).set({
+        'dateKey': dateKey,
+        'monthKey': dateKey.substring(0, 7),
+        'type': selectedType,
+        'reason': reasonCtrl.text.trim(),
+        'hasLateOpen': isCustom,
+        'actualOpenHour': isCustom ? openH : null,
+        'actualOpenMinute': isCustom ? openM : null,
+        'hasCustomClose': isCustom,
+        'actualCloseHour': isCustom ? closeH : null,
+        'actualCloseMinute': isCustom ? closeM : null,
+      });
     }
   }
 
