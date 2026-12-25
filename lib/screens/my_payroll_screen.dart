@@ -438,19 +438,18 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                             ),
                                           ],
                                         ),
-                                        if (widget.store.allowEmployeePdfSlip)
-                                          OutlinedButton.icon(
-                                            onPressed: () => _payrollService
-                                                .printOrDownloadPayslipPdf(
-                                              store: widget.store,
-                                              slip: slip,
-                                              empTransactions: myTx,
-                                            ),
-                                            icon: const Icon(
-                                                Icons.picture_as_pdf_rounded),
-                                            label: const Text(
-                                                'Download PDF Payslip'),
+                                        OutlinedButton.icon(
+                                          onPressed: () => _payrollService
+                                              .printOrDownloadPayslipPdf(
+                                            store: widget.store,
+                                            slip: slip,
+                                            empTransactions: myTx,
                                           ),
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_rounded),
+                                          label: const Text(
+                                              'Download PDF Payslip'),
+                                        ),
                                       ],
                                     ),
                                   ),
