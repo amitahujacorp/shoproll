@@ -1,8 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../models/payroll_models.dart';
 import '../models/store_model.dart';
 import '../services/payroll_service.dart';
-import '../services/store_service.dart';
 
 class HolidayCalendarCard extends StatefulWidget {
   final StoreModel store;
@@ -14,8 +14,8 @@ class HolidayCalendarCard extends StatefulWidget {
 }
 
 class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
-  final StoreService _storeService = StoreService();
   final PayrollService _payrollService = PayrollService();
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   String _dateKey(int year, int month, int day) {
@@ -24,6 +24,11 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     final d = day.toString().padLeft(2, '0');
     return '$y-$m-$d';
   }
+
+  CollectionReference> _overridesCol() => _db
+      .collection('stores')
+      .doc(widget.store.storeId)
+      .collection('day_overrides');
 
   Future<void> _editDay(String dateKey, ShopDayOverrideModel? existing) async {
     String selectedType = existing?.type ?? 'holiday';
@@ -110,10 +115,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
             if (existing != null)
               TextButton(
                 onPressed: () async {
-                  await _storeService.deleteDayOverride(
-                    widget.store.storeId,
-                    dateKey,
-                  );
+                  await _overridesCol().doc(dateKey).delete();
                   if (ctx.mounted) Navigator.of(ctx).pop(false);
                 },
                 child: const Text('Clear'),
@@ -144,7 +146,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
         actualCloseHour: selectedType == 'custom_timing' ? closeH : null,
         actualCloseMinute: selectedType == 'custom_timing' ? closeM : null,
       );
-      await _storeService.upsertDayOverride(widget.store.storeId, model);
+      await _overridesCol().doc(dateKey).set(model.toMap());
     }
   }
 
@@ -168,7 +170,8 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
             monthKey,
           ),
           builder: (context, snap) {
-            final overrides = snap.data ?? const <String, ShopDayOverrideModel>{};
+            final overrides =
+                snap.data ?? const <String, ShopDayOverrideModel>{};
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
