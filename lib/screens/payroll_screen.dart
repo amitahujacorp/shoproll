@@ -1,304 +1,39 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'firebase_options.dart';
-import 'models/attendance_model.dart';
-import 'models/employee_model.dart';
-import 'models/store_model.dart';
-import 'screens/auth_screen.dart';
-import 'screens/my_payroll_screen.dart';
-import 'screens/payroll_screen.dart' show PayrollScreen;
-import 'screens/staff_screen.dart';
-import 'screens/store_settings_screen.dart';
-import 'screens/today_floor_screen.dart';
-import 'services/attendance_service.dart';
-import 'services/auth_service.dart';
-import 'services/store_service.dart';
-import 'widgets/inactivity_guard.dart';
+import '../models/attendance_model.dart';
+import '../models/employee_model.dart';
+import '../models/payroll_models.dart';
+import '../models/shift_model.dart';
+import '../models/store_model.dart';
+import '../services/attendance_service.dart';
+import '../services/payroll_service.dart';
+import '../services/store_service.dart';
 
-const String kAppVersion = 'v0.5.8';
+class PayrollScreen extends StatefulWidget {
+  final EmployeeModel currentUser;
+  final StoreModel store;
 
-class AppLogEntry {
-  final DateTime timestamp;
-  final String level;
-  final String message;
-
-  AppLogEntry({
-    required this.timestamp,
-    required this.level,
-    required this.message,
-  });
-}
-
-class AppDiagnostics {
-  static final List<AppLogEntry> _logs = [];
-
-  static List<AppLogEntry> get logs => List.unmodifiable(_logs);
-
-  static void info(String message) => _add('INFO', message);
-  static void error(String message) => _add('ERROR', message);
-
-  static void _add(String level, String message) {
-    _logs.insert(
-      0,
-      AppLogEntry(timestamp: DateTime.now(), level: level, message: message),
-    );
-    if (_logs.length > 50) {
-      _logs.removeLast();
-    }
-  }
-}
-
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  ErrorWidget.builder = (FlutterErrorDetails details) {
-    AppDiagnostics.error('UI Render Error: ${details.exceptionAsString()}');
-    return Material(
-      color: const Color(0xFFFFF8F6),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Card(
-            elevation: 2,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.warning_amber_rounded,
-                      color: Colors.deepOrange, size: 40),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Display Recovery Guard',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    details.exceptionAsString(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  };
-
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    AppDiagnostics.info('Firebase initialized for shoproll-38fd4.');
-
-    try {
-      FirebaseFirestore.instance.settings = const Settings(
-        persistenceEnabled: true,
-      );
-    } catch (e) {
-      AppDiagnostics.error('Offline persistence skipped: $e');
-    }
-  } catch (e) {
-    AppDiagnostics.error('Firebase init failed: $e');
-  }
-
-  runApp(const ShopRollApp());
-}
-
-class ShopRollApp extends StatelessWidget {
-  const ShopRollApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    const primaryBrand = Color(0xFF0B5E58);
-    const secondaryBrand = Color(0xFF1E3A5F);
-    const canvasColor = Color(0xFFF1F5F4);
-
-    return MaterialApp(
-      title: 'ShopRoll',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: primaryBrand,
-          primary: primaryBrand,
-          secondary: secondaryBrand,
-          surface: Colors.white,
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: canvasColor,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: Color(0xFF111827),
-          elevation: 0,
-          scrolledUnderElevation: 1,
-        ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: Colors.white,
-          indicatorColor: const Color(0xFFD6ECE8),
-          labelTextStyle: WidgetStateProperty.all(
-            const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ),
-        useMaterial3: true,
-      ),
-      home: const SessionGate(),
-    );
-  }
-}
-
-class SessionGate extends StatefulWidget {
-  const SessionGate({super.key});
-
-  @override
-  State<SessionGate> createState() => _SessionGateState();
-}
-
-class _SessionGateState extends State<SessionGate> {
-  final AuthService _authService = AuthService();
-
-  bool _loadingProfile = true;
-  EmployeeModel? _employee;
-  StoreModel? _store;
-
-  @override
-  void initState() {
-    super.initState();
-    _restoreSession();
-  }
-
-  Future<void> _restoreSession() async {
-    setState(() => _loadingProfile = true);
-    try {
-      final savedUid = await _authService.getSavedSessionUserUid();
-      final firebaseUser = FirebaseAuth.instance.currentUser;
-      final lookupUid = (savedUid != null && savedUid.isNotEmpty)
-          ? savedUid
-          : firebaseUser?.uid;
-
-      if (lookupUid == null || lookupUid.isEmpty) {
-        setState(() {
-          _employee = null;
-          _store = null;
-          _loadingProfile = false;
-        });
-        return;
-      }
-
-      if (firebaseUser == null) {
-        await FirebaseAuth.instance.signInAnonymously();
-      }
-
-      final db = FirebaseFirestore.instance;
-      final userSnap = await db.collection('users').doc(lookupUid).get();
-      if (!userSnap.exists || userSnap.data() == null) {
-        await _authService.signOut();
-        setState(() {
-          _employee = null;
-          _store = null;
-          _loadingProfile = false;
-        });
-        return;
-      }
-
-      final emp = EmployeeModel.fromMap(lookupUid, userSnap.data()!);
-      final currentDeviceId = await _authService.getOrCreateDeviceId();
-
-      if (emp.status != 'active' ||
-          (emp.role != 'admin' &&
-              (emp.boundDeviceId == null ||
-                  emp.boundDeviceId != currentDeviceId))) {
-        await _authService.signOut();
-        setState(() {
-          _employee = null;
-          _store = null;
-          _loadingProfile = false;
-        });
-        return;
-      }
-
-      final storeSnap = await db.collection('stores').doc(emp.storeId).get();
-      if (!storeSnap.exists || storeSnap.data() == null) {
-        await _authService.signOut();
-        setState(() {
-          _employee = null;
-          _store = null;
-          _loadingProfile = false;
-        });
-        return;
-      }
-
-      setState(() {
-        _employee = emp;
-        _store = StoreModel.fromMap(emp.storeId, storeSnap.data()!);
-        _loadingProfile = false;
-      });
-    } catch (e) {
-      AppDiagnostics.error('Session restore failed: $e');
-      setState(() => _loadingProfile = false);
-    }
-  }
-
-  Future<void> _handleSignOut() async {
-    await _authService.signOut();
-    if (!mounted) return;
-    setState(() {
-      _employee = null;
-      _store = null;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loadingProfile) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    if (_employee == null || _store == null) {
-      return AuthScreen(onAuthenticated: _restoreSession);
-    }
-
-    final isEmployeeOnly = _employee!.role == 'employee';
-
-    return InactivityGuard(
-      enabled: isEmployeeOnly,
-      timeout: const Duration(minutes: 15),
-      onTimeout: _handleSignOut,
-      child: StoreDashboardShell(
-        employee: _employee!,
-        initialStore: _store!,
-        onSignOut: _handleSignOut,
-      ),
-    );
-  }
-}
-
-class StoreDashboardShell extends StatefulWidget {
-  final EmployeeModel employee;
-  final StoreModel initialStore;
-  final Future<void> Function() onSignOut;
-
-  const StoreDashboardShell({
+  const PayrollScreen({
     super.key,
-    required this.employee,
-    required this.initialStore,
-    required this.onSignOut,
+    required this.currentUser,
+    required this.store,
   });
 
   @override
-  State<StoreDashboardShell> createState() => _StoreDashboardShellState();
+  State<PayrollScreen> createState() => _PayrollScreenState();
 }
 
-class _StoreDashboardShellState extends State<StoreDashboardShell> {
+class _PayrollScreenState extends State<PayrollScreen> {
+  final PayrollService _payrollService = PayrollService();
   final StoreService _storeService = StoreService();
-  final AttendanceService _attService = AttendanceService();
-  int _tabIndex = 0;
+
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _includeTestAccounts = false;
+  bool _locking = false;
+
+  bool get _isAdmin => widget.currentUser.role == 'admin';
+  bool get _canLogTx =>
+      _isAdmin || widget.store.allowManagerTransactions;
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -312,717 +47,494 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     );
   }
 
-  void _showHelpGuide(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.help_outline_rounded, color: Color(0xFF0B5E58)),
-            SizedBox(width: 8),
-            Expanded(child: Text('ShopRoll Quick-Start Guide')),
-          ],
-        ),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '1. Staff Daily Punch-In & Out (Today Tab)',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text(
-                  '• Tap "Punch In Now" inside the store GPS radius (works offline and syncs automatically when mobile data returns).'),
-              Text(
-                  '• Use "Start Break" / "End Break" during lunch; break time is subtracted from net hours.'),
-              Text(
-                  '• Tap "Punch Out" when leaving. Extra time past shift + buffer queues for Overtime approval.'),
-              SizedBox(height: 12),
-              Text(
-                '2. Floor Management & Shop Timing (Admin / Manager)',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text(
-                  '• Tap the edit icon on any staff row to fix a missing punch-out or mark Paid Off / Leave / Absent.'),
-              Text(
-                  '• Tap "Timing" on the date bar to record late store opening, early/late closing, or a paid holiday.'),
-              Text(
-                  '• Check the top-bar Bell icon to adjust & approve Overtime or approve new staff phones.'),
-              SizedBox(height: 12),
-              Text(
-                '3. Monthly Payroll, Round-Off & Reports',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text(
-                  '• Staff check their own payslip privately in the "My Payroll" tab with a hide/show toggle.'),
-              Text(
-                  '• Admins/Managers use "Advance / Adjust", "Lock Month", "Register PDF", and "CSV" in Payroll.'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got It'),
-          ),
-        ],
-      ),
-    );
+  void _changeMonth(int delta) {
+    final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
+    final now = DateTime.now();
+    if (next.year > now.year ||
+        (next.year == now.year && next.month > now.month)) {
+      return;
+    }
+    setState(() => _selectedMonth = next);
   }
 
-  void _showVersionLog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ShopRoll Version Log'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'v0.5.8 — Unified Monthly Fixed Payroll, Calendar & Staff Auto-Logout',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate'),
-              Text('• Added 15-minute inactivity auto-logout for employee accounts'),
-              Text('• Added last-used store code prefill on login'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.7 — Staff Payroll Privacy & On-Hold Status',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text('• Moved employee payroll to a private My Payroll tab with hide/show toggle'),
-              Text('• Open-ended On Hold status for staff with no fixed return date'),
-              Text('• Case-insensitive username lookup & extreme-late safeguard'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
+  ShiftModel? _resolveShift(EmployeeModel emp, List<ShiftModel> shifts) {
+    for (final s in shifts) {
+      if (s.shiftId == emp.shiftId) return s;
+    }
+    return shifts.isNotEmpty ? shifts.first : null;
   }
 
-  void _openOvertimeAdjustDialog(
-    String storeId,
-    AttendanceModel rec,
-    double otHourlyRate,
-  ) {
-    final minsCtrl = TextEditingController(
-      text: rec.pendingOvertimeMinutes.toString(),
+  void _openAddTransactionDialog({
+    required String monthKey,
+    required List<EmployeeModel> employees,
+    EmployeeModel? preselected,
+    double? suggestedRoundOff,
+  }) {
+    if (!_canLogTx || employees.isEmpty) return;
+
+    EmployeeModel selectedEmp = preselected ?? employees.first;
+    String txType = suggestedRoundOff != null ? 'adjustment' : 'advance';
+    final amountCtrl = TextEditingController(
+      text: suggestedRoundOff != null
+          ? suggestedRoundOff.toStringAsFixed(0)
+          : '',
     );
-    final remarkCtrl = TextEditingController(text: rec.remarks);
+    final remarksCtrl = TextEditingController(
+      text: suggestedRoundOff != null ? 'Month-end payout round-off' : '',
+    );
+    final todayStr = AttendanceService.formatDateKey(DateTime.now());
+    final dateCtrl = TextEditingController(
+      text: monthKey == todayStr.substring(0, 7) ? todayStr : '$monthKey-28',
+    );
     bool saving = false;
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final currentMins =
-              (int.tryParse(minsCtrl.text) ?? 0).clamp(0, 600);
-          final estRupees = (currentMins / 60.0) * otHourlyRate;
-
-          return AlertDialog(
-            title: Row(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              const Expanded(child: Text('Advance / Bonus / Adjust')),
+              IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    'Adjust & Approve OT — ${rec.employeeName}',
-                    style: const TextStyle(fontSize: 16),
+                DropdownButtonFormField<String>(
+                  value: selectedEmp.uid,
+                  decoration: const InputDecoration(
+                    labelText: 'Employee',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: employees
+                      .map(
+                        (e) => DropdownMenuItem(
+                          value: e.uid,
+                          child: Text('${e.fullName} (@${e.username})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (uid) {
+                    if (uid == null) return;
+                    setDialogState(() {
+                      selectedEmp = employees.firstWhere((e) => e.uid == uid);
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: txType,
+                  decoration: const InputDecoration(
+                    labelText: 'Entry Type',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'advance', child: Text('Advance (-)')),
+                    DropdownMenuItem(value: 'bonus', child: Text('Bonus (+)')),
+                    DropdownMenuItem(
+                        value: 'deduction', child: Text('Deduction (-)')),
+                    DropdownMenuItem(
+                      value: 'adjustment',
+                      child: Text('Adjustment (+ or -)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => txType = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: true,
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Amount (₹)',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(ctx).pop(),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: dateCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Date (YYYY-MM-DD)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: remarksCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (Optional)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Date: ${AttendanceService.formatDateKeyWithDay(rec.date)} • Detected Extra: +${rec.pendingOvertimeMinutes} mins',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      IconButton.outlined(
-                        onPressed: () {
-                          final next = (currentMins - 15).clamp(0, 600);
-                          minsCtrl.text = next.toString();
-                          setDialogState(() {});
-                        },
-                        icon: const Icon(Icons.remove_rounded),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: minsCtrl,
-                          textAlign: TextAlign.center,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          onChanged: (_) => setDialogState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Approved OT Mins',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.outlined(
-                        onPressed: () {
-                          final next = (currentMins + 15).clamp(0, 600);
-                          minsCtrl.text = next.toString();
-                          setDialogState(() {});
-                        },
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE6F4F1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Approved Payout: $currentMins mins → ₹${estRupees.toStringAsFixed(0)} (@ ₹${otHourlyRate.toStringAsFixed(1)}/hr)',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: Color(0xFF0B5E58),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: remarkCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Approval Note (Optional)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
             ),
-            actions: [
-              TextButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        setDialogState(() => saving = true);
-                        await _attService.rejectOvertime(
-                          storeId: storeId,
-                          recordId: rec.recordId,
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        _toast('Rejected overtime for ${rec.employeeName}');
-                      },
-                child: const Text('Reject (0m)',
-                    style: TextStyle(color: Colors.red)),
-              ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        setDialogState(() => saving = true);
-                        await _attService.approveOrAdjustOvertime(
-                          storeId: storeId,
-                          recordId: rec.recordId,
-                          approvedMinutes: currentMins,
-                          remarkNote: remarkCtrl.text,
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        _toast(
-                            'Approved $currentMins mins OT for ${rec.employeeName}');
-                      },
-                child: Text(saving ? 'Saving...' : 'Approve $currentMins m'),
-              ),
-            ],
-          );
-        },
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                      if (amt == 0.0) {
+                        _toast('Enter a non-zero amount.', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      await _payrollService.addTransaction(
+                        store: widget.store,
+                        employee: selectedEmp,
+                        type: txType,
+                        amount: amt,
+                        dateKey: dateCtrl.text.trim(),
+                        remarks: remarksCtrl.text.trim(),
+                        loggedBy: widget.currentUser.username,
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      _toast('Saved entry for ${selectedEmp.fullName}.');
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Entry'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _openNotificationsSheet({
-    required StoreModel store,
-    required List<AttendanceModel> pendingOt,
-    required List<EmployeeModel> pendingDevices,
-    required List<AttendanceModel> missingOuts,
-    required List<EmployeeModel> birthdayStaff,
-    required Map<String, EmployeeModel> empByUid,
-  }) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.68,
-        minChildSize: 0.4,
-        maxChildSize: 0.9,
-        builder: (ctx, scrollCtrl) {
-          final totalAlerts = pendingOt.length +
-              pendingDevices.length +
-              missingOuts.length +
-              birthdayStaff.length;
-
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.notifications_active_rounded,
-                        color: Color(0xFF0B5E58)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Store Alerts & Approvals ($totalAlerts)',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                Expanded(
-                  child: totalAlerts == 0
-                      ? const Center(
-                          child: Text(
-                            'All caught up! No pending approvals or alerts.',
-                            style: TextStyle(color: Colors.black54),
-                          ),
-                        )
-                      : ListView(
-                          controller: scrollCtrl,
-                          children: [
-                            for (final b in birthdayStaff)
-                              Card(
-                                elevation: 0,
-                                color: Colors.pink.shade50,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: ListTile(
-                                  leading: Icon(Icons.cake_rounded,
-                                      color: Colors.pink.shade700),
-                                  title: Text(
-                                    'Happy Birthday, ${b.fullName}!',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                  subtitle: Text(
-                                    'Born ${b.dateOfBirth} • Wish them on the shop floor today',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                            for (final ot in pendingOt) ...[
-                              Card(
-                                elevation: 0,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(color: Colors.orange.shade300),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const Icon(Icons.more_time_rounded,
-                                              color: Color(0xFFC2410C),
-                                              size: 20),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              'Overtime Approval • ${ot.employeeName}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${AttendanceService.formatDateKeyWithDay(ot.date)} • Extra: +${ot.pendingOvertimeMinutes} mins (Out: ${ot.punchOutTime != null ? AttendanceService.formatTime24(ot.punchOutTime!) : "--:--"})',
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.black54),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          TextButton(
-                                            onPressed: () async {
-                                              Navigator.of(ctx).pop();
-                                              await _attService.rejectOvertime(
-                                                storeId: store.storeId,
-                                                recordId: ot.recordId,
-                                              );
-                                              _toast(
-                                                  'Rejected OT for ${ot.employeeName}');
-                                            },
-                                            child: const Text(
-                                              'Reject',
-                                              style:
-                                                  TextStyle(color: Colors.red),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          FilledButton.icon(
-                                            onPressed: () {
-                                              Navigator.of(ctx).pop();
-                                              final otRate =
-                                                  empByUid[ot.uid]
-                                                          ?.otHourlyRate ??
-                                                      0.0;
-                                              _openOvertimeAdjustDialog(
-                                                store.storeId,
-                                                ot,
-                                                otRate,
-                                              );
-                                            },
-                                            icon: const Icon(
-                                                Icons.tune_rounded,
-                                                size: 16),
-                                            label: const Text(
-                                                'Adjust & Approve'),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                            for (final dev in pendingDevices)
-                              Card(
-                                elevation: 0,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(color: Colors.blue.shade200),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const Icon(
-                                              Icons.phonelink_ring_rounded,
-                                              color: Color(0xFF1E3A5F),
-                                              size: 20),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              'Phone Binding Request • ${dev.fullName}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '@${dev.username} wants to bind ${dev.pendingDeviceLabel ?? "New Phone"}',
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.black54),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          TextButton(
-                                            onPressed: () async {
-                                              Navigator.of(ctx).pop();
-                                              await _storeService
-                                                  .rejectPendingDevice(dev.uid);
-                                              _toast(
-                                                  'Rejected device for ${dev.fullName}');
-                                            },
-                                            child: const Text(
-                                              'Reject',
-                                              style:
-                                                  TextStyle(color: Colors.red),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          FilledButton(
-                                            onPressed: () async {
-                                              Navigator.of(ctx).pop();
-                                              await _storeService
-                                                  .approvePendingDevice(dev);
-                                              _toast(
-                                                  'Approved phone for ${dev.fullName}');
-                                            },
-                                            child: const Text('Approve Phone'),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            for (final miss in missingOuts)
-                              Card(
-                                elevation: 0,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(color: Colors.red.shade200),
-                                ),
-                                child: ListTile(
-                                  leading: Icon(Icons.error_outline_rounded,
-                                      color: Colors.red.shade700),
-                                  title: Text(
-                                    'Missing Punch-Out • ${miss.employeeName}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${AttendanceService.formatDateKeyWithDay(miss.date)} • Punched in at ${miss.punchInTime != null ? AttendanceService.formatTime24(miss.punchInTime!) : "--:--"} (Edit on Today tab)',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+  Future<void> _toggleLockMonth({
+    required String monthKey,
+    required bool isCurrentlyLocked,
+    required List<MonthlyPayslipSummary> slips,
+  }) async {
+    if (!_isAdmin || _locking) return;
+    setState(() => _locking = true);
+    try {
+      if (isCurrentlyLocked) {
+        await _payrollService.unlockMonthPayroll(widget.store.storeId, monthKey);
+        _toast('Unlocked $monthKey payroll.');
+      } else {
+        await _payrollService.lockMonthPayroll(
+          storeId: widget.store.storeId,
+          monthKey: monthKey,
+          slips: slips,
+          lockedBy: widget.currentUser.username,
+        );
+        _toast('Locked $monthKey payroll snapshot.');
+      }
+    } catch (e) {
+      _toast('Lock action failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _locking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isAdminOrMgr = widget.employee.role == 'admin' ||
-        widget.employee.role == 'manager';
+    final monthKey = PayrollService.formatMonthKey(_selectedMonth);
+    final now = DateTime.now();
+    final isCurrentMonth =
+        _selectedMonth.year == now.year && _selectedMonth.month == now.month;
 
-    return StreamBuilder<StoreModel>(
-      stream: _storeService.streamStore(widget.initialStore.storeId),
-      initialData: widget.initialStore,
-      builder: (context, storeSnap) {
-        final store = storeSnap.data ?? widget.initialStore;
+    return StreamBuilder<List<EmployeeModel>>(
+      stream: _storeService.streamEmployees(widget.store.storeId),
+      builder: (context, empSnap) {
+        final employees = (empSnap.data ?? const <EmployeeModel>[])
+            .where((e) => _includeTestAccounts || !e.isTestAccount)
+            .toList();
 
-        final pages = <Widget>[
-          TodayFloorScreen(currentUser: widget.employee, store: store),
-          if (isAdminOrMgr)
-            PayrollScreen(currentUser: widget.employee, store: store)
-          else
-            MyPayrollScreen(employee: widget.employee, store: store),
-          if (isAdminOrMgr)
-            StaffScreen(currentUser: widget.employee, store: store),
-          if (isAdminOrMgr)
-            StoreSettingsScreen(
-              store: store,
-              isAdmin: widget.employee.role == 'admin',
-            ),
-        ];
+        return StreamBuilder<List<ShiftModel>>(
+          stream: _storeService.streamShifts(widget.store.storeId),
+          builder: (context, shiftSnap) {
+            final shifts = shiftSnap.data ?? const <ShiftModel>[];
 
-        final safeIndex = _tabIndex >= pages.length ? 0 : _tabIndex;
-
-        return StreamBuilder<List<EmployeeModel>>(
-          stream: isAdminOrMgr
-              ? _storeService.streamEmployees(store.storeId)
-              : const Stream.empty(),
-          builder: (context, empSnap) {
-            final allEmployees = empSnap.data ?? const <EmployeeModel>[];
-            final empByUid = <String, EmployeeModel>{
-              for (final e in allEmployees) e.uid: e,
-            };
-            final pendingDevices = allEmployees
-                .where((e) =>
-                    e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
-                .toList();
-
-            final now = DateTime.now();
-            final todayMmDd =
-                '${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-            final birthdayStaff = allEmployees.where((e) {
-              if (e.status != 'active' ||
-                  e.dateOfBirth == null ||
-                  e.dateOfBirth!.length < 10) {
-                return false;
-              }
-              return e.dateOfBirth!.substring(5, 10) == todayMmDd;
-            }).toList();
-
-            return StreamBuilder<List<AttendanceModel>>(
-              stream: isAdminOrMgr
-                  ? _attService.streamPendingOvertimeRecords(store.storeId)
-                  : const Stream.empty(),
-              builder: (context, otSnap) {
-                final pendingOt = otSnap.data ?? const <AttendanceModel>[];
+            return StreamBuilder<LockedSlipMap>(
+              stream: _payrollService.streamLockedMonthSnapshots(
+                widget.store.storeId,
+                monthKey,
+              ),
+              builder: (context, lockSnap) {
+                final lockedMap =
+                    lockSnap.data ?? const <String, MonthlyPayslipSummary>{};
+                final isMonthLocked = lockedMap.isNotEmpty;
 
                 return StreamBuilder<List<AttendanceModel>>(
-                  stream: isAdminOrMgr
-                      ? _attService.streamIncompletePastRecords(store.storeId)
-                      : const Stream.empty(),
-                  builder: (context, missSnap) {
-                    final missingOuts =
-                        missSnap.data ?? const <AttendanceModel>[];
+                  stream: _payrollService.streamMonthlyAttendance(
+                    widget.store.storeId,
+                    monthKey,
+                  ),
+                  builder: (context, attSnap) {
+                    final allAtt = attSnap.data ?? const <AttendanceModel>[];
 
-                    final alertCount = pendingOt.length +
-                        pendingDevices.length +
-                        missingOuts.length +
-                        birthdayStaff.length;
+                    return StreamBuilder<DayOverrideMap>(
+                      stream: _payrollService.streamMonthlyDayOverrides(
+                        widget.store.storeId,
+                        monthKey,
+                      ),
+                      builder: (context, ovSnap) {
+                        final overrides = ovSnap.data ??
+                            const <String, Map<String, dynamic>>{};
 
-                    return Scaffold(
-                      appBar: AppBar(
-                        title: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              store.storeName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0B5E58),
-                              ),
-                            ),
-                            Text(
-                              '${store.storeCode} • @${widget.employee.username} (${widget.employee.role.toUpperCase()}) • $kAppVersion',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 11, color: Colors.black54),
-                            ),
-                          ],
-                        ),
-                        actions: [
-                          if (isAdminOrMgr)
-                            IconButton(
-                              tooltip: 'Store Alerts & Approvals',
-                              onPressed: () => _openNotificationsSheet(
-                                store: store,
-                                pendingOt: pendingOt,
-                                pendingDevices: pendingDevices,
-                                missingOuts: missingOuts,
-                                birthdayStaff: birthdayStaff,
-                                empByUid: empByUid,
-                              ),
-                              icon: Badge(
-                                isLabelVisible: alertCount > 0,
-                                label: Text('$alertCount'),
-                                child: const Icon(
-                                    Icons.notifications_none_rounded),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: 'Quick-Start Help Guide',
-                            icon: const Icon(Icons.help_outline_rounded),
-                            onPressed: () => _showHelpGuide(context),
+                        return StreamBuilder<List<StaffTransactionModel>>(
+                          stream: _payrollService.streamMonthlyTransactions(
+                            widget.store.storeId,
+                            monthKey,
                           ),
-                          IconButton(
-                            tooltip: 'Version Log ($kAppVersion)',
-                            icon: const Icon(Icons.info_outline_rounded),
-                            onPressed: () => _showVersionLog(context),
-                          ),
-                          IconButton(
-                            tooltip: 'Sign Out',
-                            icon: const Icon(Icons.logout_rounded),
-                            onPressed: () => widget.onSignOut(),
-                          ),
-                        ],
-                      ),
-                      body: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 580),
-                          child: IndexedStack(index: safeIndex, children: pages),
-                        ),
-                      ),
-                      bottomNavigationBar: NavigationBar(
-                        selectedIndex: safeIndex,
-                        onDestinationSelected: (i) =>
-                            setState(() => _tabIndex = i),
-                        destinations: isAdminOrMgr
-                            ? const [
-                                NavigationDestination(
-                                  icon: Icon(Icons.today_outlined),
-                                  selectedIcon: Icon(Icons.today_rounded),
-                                  label: 'Today',
+                          builder: (context, txSnap) {
+                            final allTx = txSnap.data ??
+                                const <StaffTransactionModel>[];
+
+                            final slips = <MonthlyPayslipSummary>[];
+                            for (final emp in employees) {
+                              final locked = lockedMap[emp.uid];
+                              if (locked != null) {
+                                slips.add(locked);
+                              } else {
+                                slips.add(
+                                  _payrollService.calculateEmployeePayroll(
+                                    store: widget.store,
+                                    emp: emp,
+                                    shift: _resolveShift(emp, shifts),
+                                    monthKey: monthKey,
+                                    allAttendance: allAtt,
+                                    allTransactions: allTx,
+                                    dayOverrides: overrides,
+                                  ),
+                                );
+                              }
+                            }
+
+                            final totalNet = slips.fold<double>(
+                              0,
+                              (sum, s) => sum + s.netPayable,
+                            );
+
+                            return ListView(
+                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                              children: [
+                                Card(
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    side: const BorderSide(
+                                        color: Color(0xFFDCE5E2)),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(
+                                                  Icons.chevron_left_rounded),
+                                              onPressed: () => _changeMonth(-1),
+                                            ),
+                                            Expanded(
+                                              child: Column(
+                                                children: [
+                                                  Text(
+                                                    'Payroll • $monthKey',
+                                                    style: const TextStyle(
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    isMonthLocked
+                                                        ? 'LOCKED SNAPSHOT'
+                                                        : 'LIVE MONTHLY FIXED',
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors.black54,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(
+                                                  Icons.chevron_right_rounded),
+                                              onPressed: isCurrentMonth
+                                                  ? null
+                                                  : () => _changeMonth(1),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Total Net Payable: ₹${totalNet.toStringAsFixed(0)} (${slips.length} staff)',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF0B5E58),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            if (_canLogTx && !isMonthLocked)
+                                              FilledButton.tonalIcon(
+                                                onPressed: () =>
+                                                    _openAddTransactionDialog(
+                                                  monthKey: monthKey,
+                                                  employees: employees,
+                                                ),
+                                                icon: const Icon(
+                                                    Icons.add_card_rounded,
+                                                    size: 18),
+                                                label: const Text(
+                                                    'Advance / Adjust'),
+                                              ),
+                                            if (_isAdmin)
+                                              FilledButton.tonalIcon(
+                                                onPressed: _locking
+                                                    ? null
+                                                    : () => _toggleLockMonth(
+                                                          monthKey: monthKey,
+                                                          isCurrentlyLocked:
+                                                              isMonthLocked,
+                                                          slips: slips,
+                                                        ),
+                                                icon: Icon(
+                                                  isMonthLocked
+                                                      ? Icons.lock_open_rounded
+                                                      : Icons.lock_rounded,
+                                                  size: 18,
+                                                ),
+                                                label: Text(
+                                                  isMonthLocked
+                                                      ? 'Unlock Month'
+                                                      : 'Lock Month',
+                                                ),
+                                              ),
+                                            OutlinedButton.icon(
+                                              onPressed: () => _payrollService
+                                                  .printMasterMonthlyRegisterPdf(
+                                                store: widget.store,
+                                                monthKey: monthKey,
+                                                slips: slips,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.picture_as_pdf_rounded,
+                                                  size: 18),
+                                              label: const Text('Register PDF'),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed: () => _payrollService
+                                                  .shareMonthlyCsvExport(
+                                                store: widget.store,
+                                                monthKey: monthKey,
+                                                slips: slips,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.table_chart_outlined,
+                                                  size: 18),
+                                              label: const Text('CSV'),
+                                            ),
+                                          ],
+                                        ),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text(
+                                            'Include TEST accounts',
+                                            style: TextStyle(fontSize: 13),
+                                          ),
+                                          value: _includeTestAccounts,
+                                          onChanged: (v) => setState(
+                                            () => _includeTestAccounts = v,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                                NavigationDestination(
-                                  icon: Icon(
-                                      Icons.account_balance_wallet_outlined),
-                                  selectedIcon:
-                                      Icon(Icons.account_balance_wallet_rounded),
-                                  label: 'Payroll',
-                                ),
-                                NavigationDestination(
-                                  icon: Icon(Icons.people_outline_rounded),
-                                  selectedIcon: Icon(Icons.people_rounded),
-                                  label: 'Staff',
-                                ),
-                                NavigationDestination(
-                                  icon: Icon(Icons.settings_outlined),
-                                  selectedIcon: Icon(Icons.settings_rounded),
-                                  label: 'Store & Shifts',
-                                ),
-                              ]
-                            : const [
-                                NavigationDestination(
-                                  icon: Icon(Icons.today_outlined),
-                                  selectedIcon: Icon(Icons.today_rounded),
-                                  label: 'Today',
-                                ),
-                                NavigationDestination(
-                                  icon: Icon(
-                                      Icons.account_balance_wallet_outlined),
-                                  selectedIcon:
-                                      Icon(Icons.account_balance_wallet_rounded),
-                                  label: 'My Payroll',
-                                ),
+                                const SizedBox(height: 10),
+                                for (final slip in slips) ...[
+                                  Card(
+                                    elevation: 0,
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      side: const BorderSide(
+                                          color: Color(0xFFDCE5E2)),
+                                    ),
+                                    child: ListTile(
+                                      title: Text(
+                                        '${slip.employeeName} (@${slip.username})',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold),
+                                      ),
+                                      subtitle: Text(
+                                        'P:${slip.presentDays} • H:${slip.halfDays} • Off:${slip.paidOffDays} • Ab:${slip.absentDays} • Net:${slip.totalNetWorkedHours.toStringAsFixed(1)}h • OT:${slip.totalOvertimeMinutes}m\nBase ₹${slip.earnedBasePay.toStringAsFixed(0)} • Adv ₹${slip.advanceTotal.toStringAsFixed(0)} • Ded ₹${slip.deductionTotal.toStringAsFixed(0)}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      isThreeLine: true,
+                                      trailing: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '₹${slip.netPayable.toStringAsFixed(0)}',
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF0B5E58),
+                                            ),
+                                          ),
+                                          InkWell(
+                                            onTap: () => _payrollService
+                                                .printOrDownloadPayslipPdf(
+                                              store: widget.store,
+                                              slip: slip,
+                                              empTransactions: allTx
+                                                  .where((t) => t.uid == slip.uid)
+                                                  .toList(),
+                                            ),
+                                            child: const Text(
+                                              'PDF Slip',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF0B5E58),
+                                                decoration:
+                                                    TextDecoration.underline,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
-                      ),
+                            );
+                          },
+                        );
+                      },
                     );
                   },
                 );
