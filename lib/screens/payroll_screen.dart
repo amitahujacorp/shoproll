@@ -67,6 +67,23 @@ class _PayrollScreenState extends State<PayrollScreen> {
     return shifts.isNotEmpty ? shifts.first : null;
   }
 
+  String _friendlyStatusLabel(String status) {
+    switch (status.toLowerCase()) {
+      case 'half_day':
+        return 'Half Day';
+      case 'paid_off':
+        return 'Paid Off';
+      case 'present':
+        return 'Present';
+      case 'absent':
+        return 'Absent';
+      case 'leave':
+        return 'Leave';
+      default:
+        return status.replaceAll('_', ' ');
+    }
+  }
+
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
       case 'present':
@@ -117,7 +134,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
       '${widget.store.storeName} - Payslip ($monthKey)',
       'Staff: ${slip.employeeName} (@${slip.username})',
       'Attendance: P ${slip.presentDays} | H ${slip.halfDays} | Off ${slip.paidOffDays} | Ab ${slip.absentDays}',
-      'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h | OT: ${slip.totalOvertimeMinutes}m',
+      'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h | Overtime: ${slip.totalOvertimeMinutes}m',
       'Base: Rs ${slip.earnedBasePay.toStringAsFixed(0)} | OT+Off: Rs ${(slip.overtimePay + slip.weeklyOffExtraPay).toStringAsFixed(0)}',
       'Adv: Rs ${slip.advanceTotal.toStringAsFixed(0)} | Ded: Rs ${dedTotal.toStringAsFixed(0)}',
       'Net Payable: Rs ${slip.netPayable.toStringAsFixed(0)}',
@@ -665,7 +682,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                         borderRadius: BorderRadius.circular(99),
                                       ),
                                       child: Text(
-                                        a.status.toUpperCase(),
+                                        _friendlyStatusLabel(a.status),
                                         style: TextStyle(
                                           color: stColor,
                                           fontSize: 10.5,
@@ -678,7 +695,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 4),
                                   child: Text(
-                                    'In ${a.punchInTime != null ? AttendanceService.formatTime24(a.punchInTime!) : "--:--"} • Out ${a.punchOutTime != null ? AttendanceService.formatTime24(a.punchOutTime!) : "Auto"} • Net ${a.workedHours.toStringAsFixed(1)}h • Brk ${a.breakMinutes}m • Late ${a.lateMinutes}m • Early ${a.earlyLeaveMinutes}m • OT ${a.overtimeMinutes}m${a.isManualOverride ? " • Manual" : ""}',
+                                    'In ${a.punchInTime != null ? AttendanceService.formatTime24(a.punchInTime!) : "--:--"} • Out ${a.punchOutTime != null ? AttendanceService.formatTime24(a.punchOutTime!) : "Auto"} • Net ${a.workedHours.toStringAsFixed(1)}h • Break ${a.breakMinutes}m • Late In ${a.lateMinutes}m • Early Out ${a.earlyLeaveMinutes}m • Overtime ${a.overtimeMinutes}m${a.isManualOverride ? " • Manual" : ""}',
                                     style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ),
