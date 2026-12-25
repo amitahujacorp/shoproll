@@ -493,7 +493,7 @@ class PayrollService {
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      exactShortfallPenalty = lateOccurrencesAfterGrace * 0.0;
+      exactShortfallPenalty = lateOccurrencesAfterGrace * store.latePenaltyPerDay;
     }
 
     final effectiveExtraRate =
