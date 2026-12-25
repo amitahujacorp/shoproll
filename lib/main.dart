@@ -18,7 +18,7 @@ import 'services/auth_service.dart';
 import 'services/store_service.dart';
 import 'widgets/inactivity_guard.dart';
 
-const String kAppVersion = 'v0.5.8';
+const String kAppVersion = 'v0.6.0';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -136,6 +136,24 @@ class ShopRollApp extends StatelessWidget {
           foregroundColor: Color(0xFF111827),
           elevation: 0,
           scrolledUnderElevation: 1,
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: primaryBrand,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: secondaryBrand,
+            side: const BorderSide(color: Color(0xFFD6E2DF)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: Colors.white,
@@ -296,6 +314,10 @@ class StoreDashboardShell extends StatefulWidget {
 }
 
 class _StoreDashboardShellState extends State<StoreDashboardShell> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
   final StoreService _storeService = StoreService();
   final AttendanceService _attService = AttendanceService();
   int _tabIndex = 0;
@@ -306,112 +328,367 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
+        backgroundColor: isError ? Colors.red.shade700 : _teal,
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  void _showHelpGuide(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.help_outline_rounded, color: Color(0xFF0B5E58)),
-            SizedBox(width: 8),
-            Expanded(child: Text('ShopRoll Quick-Start Guide')),
-          ],
+  Widget _helpSectionCard({
+    required Color accent,
+    required IconData icon,
+    required String title,
+    required List<String> points,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border(
+          left: BorderSide(color: accent, width: 4),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
         ),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Text(
-                '1. Staff Daily Punch-In & Out (Today Tab)',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              Icon(icon, size: 18, color: accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: accent,
+                  ),
+                ),
               ),
-              SizedBox(height: 4),
-              Text(
-                  '• Tap "Punch In Now" inside the store GPS radius (works offline and syncs automatically when mobile data returns).'),
-              Text(
-                  '• Use "Start Break" / "End Break" during lunch; break time is subtracted from net hours.'),
-              Text(
-                  '• Tap "Punch Out" when leaving. Extra time past shift + buffer queues for Overtime approval.'),
-              SizedBox(height: 12),
-              Text(
-                '2. Floor Management & Shop Timing (Admin / Manager)',
-                style: TextStyle(fontWeight: FontWeight.bold),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final p in points)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '• $p',
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: Colors.black87,
+                ),
               ),
-              SizedBox(height: 4),
-              Text(
-                  '• Tap the edit icon on any staff row to fix a missing punch-out or mark Paid Off / Leave / Absent.'),
-              Text(
-                  '• Tap "Timing" on the date bar to record late store opening, early/late closing, or a paid holiday.'),
-              Text(
-                  '• Check the top-bar Bell icon to adjust & approve Overtime or approve new staff phones.'),
-              SizedBox(height: 12),
-              Text(
-                '3. Monthly Payroll, Round-Off & Reports',
-                style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showHelpGuide(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFFF6FAF9),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.82,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        builder: (ctx, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
               ),
-              SizedBox(height: 4),
-              Text(
-                  '• Staff check their own payslip privately in the "My Payroll" tab with a hide/show toggle.'),
-              Text(
-                  '• Admins/Managers use "Advance / Adjust", "Lock Month", "Register PDF", and "CSV" in Payroll.'),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [_teal, _navy],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.support_agent_rounded,
+                        color: Colors.white, size: 26),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'ShopRoll Help Center',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Payroll, Grace Pool, Milestones & Floor Guide',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white70),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView(
+                  controller: scrollCtrl,
+                  children: [
+                    _helpSectionCard(
+                      accent: _teal,
+                      icon: Icons.login_rounded,
+                      title: 'Daily Punch-In, Breaks & Punch-Out',
+                      points: const [
+                        'Punch in inside the store GPS radius; offline punches queue and sync once connectivity returns.',
+                        'Use Start Break / End Break during lunch so break minutes are subtracted from net hours.',
+                        'Time worked beyond shift + buffer queues for Admin/Manager Overtime approval.',
+                      ],
+                    ),
+                    _helpSectionCard(
+                      accent: _navy,
+                      icon: Icons.payments_outlined,
+                      title: 'Monthly Fixed Payroll & Auto-OT',
+                      points: const [
+                        'Every staff account uses Monthly Fixed Salary with shift-owned full/half-day thresholds.',
+                        'Auto-OT calculates automatically from Monthly Base Salary ÷ divisor days ÷ shift hours.',
+                        'Use the floating Add Advance button for advances, bonuses, deductions, or round-offs.',
+                      ],
+                    ),
+                    _helpSectionCard(
+                      accent: const Color(0xFFB45309),
+                      icon: Icons.timer_outlined,
+                      title: 'Grace Pool Unlock & Lock-Time Penalty',
+                      points: const [
+                        'Grace minutes unlock once attended equivalent (Present + 0.5 × Half Day) meets the store minimum.',
+                        'Staff grace defaults to the store setting unless overridden beside the field.',
+                        'Excess grace deductions apply only when the month is Locked.',
+                      ],
+                    ),
+                    _helpSectionCard(
+                      accent: const Color(0xFF6D28D9),
+                      icon: Icons.emoji_events_outlined,
+                      title: 'On-Time Milestone Bonus',
+                      points: const [
+                        'Qualifying days are cumulative Present days within shift morning grace (half days & manual edits excluded).',
+                        'Rewards either bonus grace minutes or a per-day INR milestone, shown live in payroll.',
+                      ],
+                    ),
+                    _helpSectionCard(
+                      accent: const Color(0xFF0F766E),
+                      icon: Icons.admin_panel_settings_outlined,
+                      title: 'Floor Controls, Locking & Privacy',
+                      points: const [
+                        'Open Holidays & Custom Store Hours in Store & Shifts to mark paid holidays or custom open/close times.',
+                        'Lock Month freezes a snapshot for Register PDF, CSV export, and individual PDF Slips.',
+                        'Employees view their own summary privately in My Payroll with a Show/Hide toggle.',
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got It'),
+      ),
+    );
+  }
+
+  Widget _changelogCard({
+    required String version,
+    required String title,
+    required List<String> items,
+    bool highlight = false,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border(
+          left: BorderSide(
+            color: highlight ? _teal : _navy,
+            width: 4,
           ),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: highlight
+                      ? const Color(0xFFE6F4F1)
+                      : const Color(0xFFE8EEF5),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  version,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: highlight ? _teal : _navy,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                '• $item',
+                style: const TextStyle(fontSize: 12, color: Colors.black87),
+              ),
+            ),
         ],
       ),
     );
   }
 
   void _showVersionLog(BuildContext context) {
-    showDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ShopRoll Version Log'),
-        content: const SingleChildScrollView(
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFFF6FAF9),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.4,
+        maxChildSize: 0.9,
+        builder: (ctx, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'v0.5.8 — Unified Monthly Fixed Payroll, Calendar & Staff Auto-Logout',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
               ),
-              SizedBox(height: 6),
-              Text(
-                  '• Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate'),
-              Text('• Added 15-minute inactivity auto-logout for employee accounts'),
-              Text('• Added last-used store code prefill on login'),
-              SizedBox(height: 12),
-              Text(
-                'v0.5.7 — Staff Payroll Privacy & On-Hold Status',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  const Icon(Icons.history_rounded, color: _teal),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'ShopRoll Release Log',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: _navy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
               ),
-              SizedBox(height: 6),
-              Text(
-                  '• Moved employee payroll to a private My Payroll tab with hide/show toggle'),
-              Text('• Open-ended On Hold status for staff with no fixed return date'),
-              Text('• Case-insensitive username lookup & extreme-late safeguard'),
+              const SizedBox(height: 6),
+              Expanded(
+                child: ListView(
+                  controller: scrollCtrl,
+                  children: [
+                    _changelogCard(
+                      version: kAppVersion,
+                      title: 'Modern UI, Grace Countdown & Milestone Bonus',
+                      highlight: true,
+                      items: const [
+                        'Applied #0B5E58 → #1E3A5F gradient UI across Payroll, Staff, Today, Settings, Auth & Help',
+                        'Added lock-gated grace pool deductions & adjustable min days (half day = 0.5)',
+                        'Added cumulative On-Time Milestone bonus (grace minutes or INR/day) & live employee countdown',
+                        'Moved Holiday Calendar into a bottom-sheet drawer & restored Auto-OT salary editing',
+                      ],
+                    ),
+                    _changelogCard(
+                      version: 'v0.5.8',
+                      title: 'Unified Monthly Fixed Payroll & Auto-Logout',
+                      items: const [
+                        'Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate',
+                        'Added 15-minute inactivity auto-logout for employee accounts',
+                        'Added last-used store code prefill on login',
+                      ],
+                    ),
+                    _changelogCard(
+                      version: 'v0.5.7',
+                      title: 'Staff Payroll Privacy & On-Hold Status',
+                      items: const [
+                        'Moved employee payroll to a private My Payroll tab with hide/show toggle',
+                        'Open-ended On Hold status for staff with no fixed return date',
+                        'Case-insensitive username lookup & extreme-late safeguard',
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }
@@ -510,7 +787,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        color: Color(0xFF0B5E58),
+                        color: _teal,
                       ),
                     ),
                   ),
@@ -597,8 +874,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.notifications_active_rounded,
-                        color: Color(0xFF0B5E58)),
+                    const Icon(Icons.notifications_active_rounded, color: _teal),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -750,7 +1026,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                                         children: [
                                           const Icon(
                                               Icons.phonelink_ring_rounded,
-                                              color: Color(0xFF1E3A5F),
+                                              color: _navy,
                                               size: 20),
                                           const SizedBox(width: 8),
                                           Expanded(
@@ -927,7 +1203,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                               style: const TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF0B5E58),
+                                color: _teal,
                               ),
                             ),
                             Text(
@@ -959,12 +1235,12 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                               ),
                             ),
                           IconButton(
-                            tooltip: 'Quick-Start Help Guide',
+                            tooltip: 'Help Center',
                             icon: const Icon(Icons.help_outline_rounded),
                             onPressed: () => _showHelpGuide(context),
                           ),
                           IconButton(
-                            tooltip: 'Version Log ($kAppVersion)',
+                            tooltip: 'Release Log ($kAppVersion)',
                             icon: const Icon(Icons.info_outline_rounded),
                             onPressed: () => _showVersionLog(context),
                           ),
