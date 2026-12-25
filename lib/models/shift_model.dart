@@ -17,9 +17,16 @@ class ShiftModel {
     this.endHour = 21,
     this.endMinute = 0,
     this.dailyGraceMinutes = 0,
-    this.minHalfDayHours = 5.5,
-    this.minFullDayHours = 11.0,
+    this.minHalfDayHours = 4.5,
+    this.minFullDayHours = 9.5,
   });
+
+  double get durationHours {
+    final startMins = startHour * 60 + startMinute;
+    int endMins = endHour * 60 + endMinute;
+    if (endMins <= startMins) endMins += 24 * 60;
+    return double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
+  }
 
   String get formattedWindow =>
       '${_fmt24(startHour, startMinute)} – ${_fmt24(endHour, endMinute)}';
@@ -37,8 +44,8 @@ class ShiftModel {
       endHour: _toInt(map['endHour'], 21),
       endMinute: _toInt(map['endMinute'], 0),
       dailyGraceMinutes: _toInt(map['dailyGraceMinutes'], 0),
-      minHalfDayHours: _toDouble(map['minHalfDayHours'], 5.5),
-      minFullDayHours: _toDouble(map['minFullDayHours'], 11.0),
+      minHalfDayHours: _toDouble(map['minHalfDayHours'], 4.5),
+      minFullDayHours: _toDouble(map['minFullDayHours'], 9.5),
     );
   }
 
