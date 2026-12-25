@@ -24,6 +24,10 @@ class TodayFloorScreen extends StatefulWidget {
 }
 
 class _TodayFloorScreenState extends State<TodayFloorScreen> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
   final AttendanceService _attService = AttendanceService();
   final StoreService _storeService = StoreService();
 
@@ -67,7 +71,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
+        backgroundColor: isError ? Colors.red.shade700 : _teal,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -115,7 +119,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     }
 
     return CircleAvatar(
-      radius: 19,
+      radius: 20,
       backgroundColor: accent.withValues(alpha: 0.14),
       backgroundImage: bytes != null ? MemoryImage(bytes) : null,
       child: bytes == null
@@ -251,7 +255,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        color: Color(0xFF0B5E58),
+                        color: _teal,
                       ),
                     ),
                   ),
@@ -336,22 +340,20 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
                 if (!_isAdminOrMgr) {
                   return ListView(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(12),
                     children: [
                       _buildSelfPunchCard(myShift, myTodayRecord, dayOverride),
                       const SizedBox(height: 12),
-                      Card(
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: Color(0xFFDCE5E2)),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: _surfaceBorder),
                         ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: Text(
-                            'Salary & payslip details are private. Open the "My Payroll" tab at the bottom to check your own monthly summary and PDF slip.',
-                            style: TextStyle(fontSize: 12, color: Colors.black54),
-                          ),
+                        child: const Text(
+                          'Salary & payslip details are private. Open the "My Payroll" tab at the bottom to check your own monthly summary and PDF slip.',
+                          style: TextStyle(fontSize: 12.5, color: Colors.black54),
                         ),
                       ),
                     ],
@@ -432,7 +434,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                           firstStatLabel: _isToday ? 'On Floor' : 'Missing Out',
                           firstStatColor: _isToday
                               ? const Color(0xFF15803D)
-                              : Colors.red.shade700,
+                              : const Color(0xFFB91C1C),
                           completed: completedCount,
                           late: lateCount,
                           notIn: notInCount,
@@ -484,52 +486,73 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
       liveDurationText = '${h}h ${m}m';
     }
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+    final statusBg = isOnBreak
+        ? const Color(0xFFFEF3C7)
+        : (isClockedIn
+            ? const Color(0xFFDCFCE7)
+            : (isCompleted ? const Color(0xFFDBEAFE) : Colors.white24));
+    final statusFg = isOnBreak
+        ? const Color(0xFFB45309)
+        : (isClockedIn
+            ? const Color(0xFF15803D)
+            : (isCompleted ? _navy : Colors.white));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _surfaceBorder),
+        boxShadow: [
+          BoxShadow(
+            color: _teal.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [_teal, _navy],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
+            ),
+            child: Row(
               children: [
-                _buildMiniAvatar(widget.currentUser, const Color(0xFF0B5E58)),
+                _buildMiniAvatar(widget.currentUser, Colors.white),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${widget.currentUser.fullName} • ${AttendanceService.formatDateWithDay(now)}',
+                        widget.currentUser.fullName,
                         style: const TextStyle(
-                          fontSize: 15,
+                          color: Colors.white,
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        '${shift.name} (${shift.formattedWindow})',
+                        '${AttendanceService.formatDateWithDay(now).replaceFirst(',', ', ')} • ${shift.name} (${shift.formattedWindow})',
                         style: const TextStyle(
-                            fontSize: 12, color: Colors.black54),
+                            color: Colors.white70, fontSize: 11.5),
                       ),
                     ],
                   ),
                 ),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isOnBreak
-                        ? Colors.amber.shade100
-                        : (isClockedIn
-                            ? const Color(0xFFDCFCE7)
-                            : (isCompleted
-                                ? const Color(0xFFDBEAFE)
-                                : Colors.grey.shade200)),
-                    borderRadius: BorderRadius.circular(20),
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
                     isOnBreak
@@ -538,139 +561,150 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                             ? 'ON FLOOR'
                             : (isCompleted ? 'SHIFT DONE' : 'NOT PUNCHED')),
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.bold,
-                      color: isOnBreak
-                          ? Colors.amber.shade900
-                          : (isClockedIn
-                              ? const Color(0xFF15803D)
-                              : (isCompleted
-                                  ? const Color(0xFF1E3A5F)
-                                  : Colors.black54)),
+                      color: statusFg,
                     ),
                   ),
                 ),
               ],
             ),
-            if (dayOverride != null) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: Text(
-                  '${dayOverride.summaryLabel}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.amber.shade900,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: _timeBox('PUNCH IN', _fmtTime(todayRec?.punchInTime)),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _timeBox('BREAK', '${liveBreakMins}m'),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _timeBox('PUNCH OUT', _fmtTime(todayRec?.punchOutTime)),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _timeBox('NET HRS', liveDurationText),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (!isClockedIn && !isCompleted)
-              FilledButton.icon(
-                onPressed: _punchBusy ? null : () => _handlePunchIn(shift),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF15803D),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                icon: const Icon(Icons.login_rounded),
-                label: Text(
-                  _punchBusy ? 'Checking GPS...' : 'Punch In Now',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              )
-            else if (isClockedIn)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _punchBusy
-                          ? null
-                          : () => _handleToggleBreak(todayRec),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        foregroundColor: Colors.amber.shade900,
-                        side: BorderSide(color: Colors.amber.shade700),
-                      ),
-                      icon: Icon(
-                        isOnBreak
-                            ? Icons.play_arrow_rounded
-                            : Icons.free_breakfast_rounded,
-                        size: 20,
-                      ),
-                      label: Text(
-                        isOnBreak ? 'End Break' : 'Start Break',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                if (dayOverride != null) ...[
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFCD34D)),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _punchBusy
-                          ? null
-                          : () => _handlePunchOut(shift, todayRec),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFC2410C),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                      icon: const Icon(Icons.logout_rounded, size: 20),
-                      label: Text(
-                        _punchBusy ? 'Checking...' : 'Punch Out',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                    child: Text(
+                      '${dayOverride.summaryLabel}${dayOverride.reason.isNotEmpty ? " (${dayOverride.reason})" : ""}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB45309),
                       ),
                     ),
                   ),
                 ],
-              )
-            else
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE6F4F1),
-                  borderRadius: BorderRadius.circular(10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _timeBox('PUNCH IN', _fmtTime(todayRec?.punchInTime)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _timeBox('BREAK', '${liveBreakMins}m'),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child:
+                          _timeBox('PUNCH OUT', _fmtTime(todayRec?.punchOutTime)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _timeBox('NET HRS', liveDurationText),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  todayRec.hasPendingOvertime
-                      ? 'Shift completed • ${todayRec.workedHours}h net • +${todayRec.pendingOvertimeMinutes}m OT awaiting approval'
-                      : 'Shift completed • ${todayRec.workedHours}h net${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0B5E58),
+                const SizedBox(height: 12),
+                if (!isClockedIn && !isCompleted)
+                  FilledButton.icon(
+                    onPressed: _punchBusy ? null : () => _handlePunchIn(shift),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF15803D),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.login_rounded),
+                    label: Text(
+                      _punchBusy ? 'Checking GPS...' : 'Punch In Now',
+                      style: const TextStyle(
+                          fontSize: 15.5, fontWeight: FontWeight.bold),
+                    ),
+                  )
+                else if (isClockedIn)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _punchBusy
+                              ? null
+                              : () => _handleToggleBreak(todayRec),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            foregroundColor: const Color(0xFFB45309),
+                            side: const BorderSide(color: Color(0xFFB45309)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: Icon(
+                            isOnBreak
+                                ? Icons.play_arrow_rounded
+                                : Icons.free_breakfast_rounded,
+                            size: 20,
+                          ),
+                          label: Text(
+                            isOnBreak ? 'End Break' : 'Start Break',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _punchBusy
+                              ? null
+                              : () => _handlePunchOut(shift, todayRec),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFC2410C),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.logout_rounded, size: 20),
+                          label: Text(
+                            _punchBusy ? 'Checking...' : 'Punch Out',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      todayRec.hasPendingOvertime
+                          ? 'Shift completed • ${todayRec.workedHours}h net • +${todayRec.pendingOvertimeMinutes}m OT awaiting approval'
+                          : 'Shift completed • ${todayRec.workedHours}h net${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _teal,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -679,9 +713,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F9F8),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE2ECE9)),
+        color: const Color(0xFFF6FAF9),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _surfaceBorder),
       ),
       child: Column(
         children: [
@@ -711,84 +745,85 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     final isFutureDate =
         DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day)
             .isAfter(DateTime(now.year, now.month, now.day));
+    final prettyDate = AttendanceService.formatDateWithDay(_selectedDate)
+        .replaceFirst(',', ', ');
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _surfaceBorder),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.chevron_left_rounded),
-              onPressed: () {
-                setState(() {
-                  _selectedDate =
-                      _selectedDate.subtract(const Duration(days: 1));
-                });
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left_rounded),
+            onPressed: () {
+              setState(() {
+                _selectedDate = _selectedDate.subtract(const Duration(days: 1));
+              });
+            },
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _selectedDate,
+                  firstDate: DateTime(2025),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                );
+                if (picked != null) {
+                  setState(() => _selectedDate = picked);
+                }
               },
-            ),
-            Expanded(
-              child: InkWell(
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime(2025),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (picked != null) {
-                    setState(() => _selectedDate = picked);
-                  }
-                },
-                child: Column(
-                  children: [
-                    Text(
-                      _isToday
-                          ? 'Floor (${AttendanceService.formatDateWithDay(_selectedDate)})'
-                          : isFutureDate
-                              ? 'Scheduled (${AttendanceService.formatDateWithDay(_selectedDate)})'
-                              : 'Log (${AttendanceService.formatDateWithDay(_selectedDate)})',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13),
+              child: Column(
+                children: [
+                  Text(
+                    _isToday
+                        ? 'Floor ($prettyDate)'
+                        : isFutureDate
+                            ? 'Scheduled ($prettyDate)'
+                            : 'Log ($prettyDate)',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  Text(
+                    dayOverride != null
+                        ? dayOverride.summaryLabel
+                        : 'Normal Store Hours • Tap for Calendar',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: dayOverride != null
+                          ? const Color(0xFFB45309)
+                          : Colors.black54,
+                      fontWeight: dayOverride != null
+                          ? FontWeight.w600
+                          : FontWeight.normal,
                     ),
-                    Text(
-                      dayOverride != null
-                          ? dayOverride.summaryLabel
-                          : 'Normal Store Hours • Tap for Calendar',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: dayOverride != null
-                            ? Colors.deepOrange.shade800
-                            : Colors.black54,
-                        fontWeight: dayOverride != null
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.chevron_right_rounded),
-              onPressed: () {
-                setState(() {
-                  _selectedDate = _selectedDate.add(const Duration(days: 1));
-                });
-              },
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right_rounded),
+            onPressed: () {
+              setState(() {
+                _selectedDate = _selectedDate.add(const Duration(days: 1));
+              });
+            },
+          ),
+          if (_isAdmin)
+            TextButton.icon(
+              onPressed: () => _openDayOverrideDialog(dateKey, dayOverride),
+              icon: const Icon(Icons.store_mall_directory_outlined,
+                  size: 17, color: _teal),
+              label: const Text('Timing',
+                  style: TextStyle(fontSize: 12, color: _teal)),
             ),
-            if (_isAdmin)
-              TextButton.icon(
-                onPressed: () => _openDayOverrideDialog(dateKey, dayOverride),
-                icon: const Icon(Icons.store_mall_directory_outlined, size: 17),
-                label: const Text('Timing', style: TextStyle(fontSize: 12)),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -1019,54 +1054,34 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     required int late,
     required int notIn,
   }) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _surfaceBorder),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _statTile(
-                    firstStatLabel,
-                    '$onFloor/$total',
-                    firstStatColor,
-                    'on_floor',
-                  ),
-                ),
-                Expanded(
-                  child: _statTile(
-                    'Done',
-                    '$completed',
-                    const Color(0xFF1E3A5F),
-                    'all',
-                  ),
-                ),
-                Expanded(
-                  child: _statTile(
-                    'Late',
-                    '$late',
-                    const Color(0xFFC2410C),
-                    'late',
-                  ),
-                ),
-                Expanded(
-                  child: _statTile(
-                    'Not In',
-                    '$notIn',
-                    Colors.red.shade700,
-                    'not_in',
-                  ),
-                ),
-              ],
+      child: Row(
+        children: [
+          Expanded(
+            child: _statTile(
+              firstStatLabel,
+              '$onFloor/$total',
+              firstStatColor,
+              'on_floor',
             ),
-          ],
-        ),
+          ),
+          Expanded(
+            child: _statTile('Done', '$completed', _navy, 'all'),
+          ),
+          Expanded(
+            child: _statTile('Late', '$late', const Color(0xFFB45309), 'late'),
+          ),
+          Expanded(
+            child: _statTile(
+                'Not In', '$notIn', const Color(0xFFB91C1C), 'not_in'),
+          ),
+        ],
       ),
     );
   }
@@ -1077,12 +1092,12 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
       onTap: () => setState(() {
         _statusFilter = active ? 'all' : filterKey;
       }),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: active ? color.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: active ? color.withValues(alpha: 0.14) : const Color(0xFFF6FAF9),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           children: [
@@ -1109,26 +1124,26 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     required String dateKey,
   }) {
     String statusText = 'NOT IN';
-    Color statusColor = Colors.black45;
+    Color statusColor = const Color(0xFF64748B);
     String subLine =
         '${shift.name}${emp.isTestAccount ? " • TEST USER" : ""}';
 
     if (rec != null) {
       if (rec.status == 'paid_off') {
         statusText = 'PAID OFF';
-        statusColor = const Color(0xFF1E3A5F);
+        statusColor = _navy;
         subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Weekly Paid Off';
       } else if (rec.status == 'leave') {
         statusText = 'LEAVE';
-        statusColor = Colors.deepPurple;
+        statusColor = const Color(0xFF6D28D9);
         subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Approved Leave';
       } else if (rec.status == 'absent') {
         statusText = 'ABSENT';
-        statusColor = Colors.red.shade700;
+        statusColor = const Color(0xFFB91C1C);
         subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Marked Absent';
       } else if (rec.isOnBreak && _isToday) {
         statusText = 'ON BREAK';
-        statusColor = Colors.amber.shade900;
+        statusColor = const Color(0xFFB45309);
         subLine =
             'In: ${_fmtTime(rec.punchInTime)} • Break: ${rec.breakMinutes}m';
       } else if (rec.isClockedIn) {
@@ -1137,26 +1152,29 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           statusColor = const Color(0xFF15803D);
         } else {
           statusText = 'MISSING OUT';
-          statusColor = Colors.red.shade700;
+          statusColor = const Color(0xFFB91C1C);
         }
         subLine =
             'In: ${_fmtTime(rec.punchInTime)}${rec.breakMinutes > 0 ? " • Brk ${rec.breakMinutes}m" : ""}${rec.lateMinutes > 0 ? " • Late ${rec.lateMinutes}m" : ""}';
       } else if (rec.isCompleted) {
         statusText = rec.status == 'half_day' ? 'HALF DAY' : 'DONE';
-        statusColor = rec.status == 'half_day'
-            ? const Color(0xFFC2410C)
-            : const Color(0xFF1E3A5F);
+        statusColor = rec.status == 'half_day' ? const Color(0xFFB45309) : _navy;
         subLine =
             '${_fmtTime(rec.punchInTime)}–${_fmtTime(rec.punchOutTime)} (${rec.workedHours}h)${rec.lateMinutes > 0 ? " • L:${rec.lateMinutes}m" : ""}${rec.earlyLeaveMinutes > 0 ? " • E:${rec.earlyLeaveMinutes}m" : ""}${rec.overtimeMinutes > 0 ? " • OT:${rec.overtimeMinutes}m" : ""}';
       }
     }
 
-    return Card(
-      elevation: 0,
+    return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border(
+          left: BorderSide(color: statusColor, width: 4),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
+        ),
       ),
       child: ListTile(
         leading: _buildMiniAvatar(emp, statusColor),
@@ -1172,8 +1190,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
+                color: statusColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(99),
               ),
               child: Text(
                 statusText,
@@ -1195,13 +1213,13 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: ActionChip(
                   avatar: const Icon(Icons.more_time_rounded,
-                      size: 15, color: Color(0xFFC2410C)),
+                      size: 15, color: Color(0xFFB45309)),
                   label: Text(
                     'Review +${rec.pendingOvertimeMinutes}m OT',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFFC2410C),
+                      color: Color(0xFFB45309),
                     ),
                   ),
                   onPressed: () => _openOvertimeAdjustDialog(emp, rec),
@@ -1212,7 +1230,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
         trailing: _canEditPunches
             ? IconButton(
                 tooltip: 'Edit / Manual Attendance',
-                icon: const Icon(Icons.edit_calendar_outlined, size: 20),
+                icon: const Icon(Icons.edit_calendar_outlined,
+                    size: 20, color: _teal),
                 onPressed: () =>
                     _openManualAttendanceDialog(emp, shift, rec, dateKey),
               )
