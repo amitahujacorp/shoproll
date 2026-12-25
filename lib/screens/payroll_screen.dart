@@ -7,6 +7,7 @@ import '../models/store_model.dart';
 import '../services/attendance_service.dart';
 import '../services/payroll_service.dart';
 import '../services/store_service.dart';
+import '../widgets/staff_monthly_record_sheet.dart';
 
 class PayrollScreen extends StatefulWidget {
   final EmployeeModel currentUser;
@@ -71,6 +72,20 @@ class _PayrollScreenState extends State<PayrollScreen> {
     return shifts.isNotEmpty ? shifts.first : null;
   }
 
+  void _openStaffRecord(EmployeeModel emp, String monthKey) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => StaffMonthlyRecordSheet(
+        store: widget.store,
+        employee: emp,
+        initialMonthKey: monthKey,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final monthKey = PayrollService.formatMonthKey(_selectedMonth);
@@ -91,6 +106,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
               }
               return true;
             }).toList();
+
+            final empByUid = <String, EmployeeModel>{
+              for (final e in visibleStaff) e.uid: e,
+            };
 
             return StreamBuilder<LockedSlipMap>(
               stream: _payrollService.streamLockedMonthSnapshots(
@@ -116,8 +135,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
                         monthKey,
                       ),
                       builder: (context, ovSnap) {
-                        final dayOverrides =
-                            ovSnap.data ?? const <String, Map<String, dynamic>>{};
+                        final dayOverrides = ovSnap.data ??
+                            const <String, Map<String, dynamic>>{};
 
                         return StreamBuilder<List<StaffTransactionModel>>(
                           stream: _payrollService.streamMonthlyTransactions(
@@ -191,6 +210,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                   const SizedBox(height: 10),
                                   for (final slip in filteredSummaries)
                                     _buildPayslipCard(
+                                      monthKey: monthKey,
+                                      emp: empByUid[slip.uid],
                                       slip: slip,
                                       empTx: monthTx
                                           .where((t) => t.uid == slip.uid)
@@ -412,6 +433,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
   }
 
   Widget _buildPayslipCard({
+    required String monthKey,
+    required EmployeeModel? emp,
     required MonthlyPayslipSummary slip,
     required List<StaffTransactionModel> empTx,
   }) {
@@ -557,17 +580,27 @@ class _PayrollScreenState extends State<PayrollScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: () => _payrollService.printOrDownloadPayslipPdf(
-                  store: widget.store,
-                  slip: slip,
-                  empTransactions: empTx,
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.end,
+              children: [
+                if (emp != null)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _openStaffRecord(emp, monthKey),
+                    icon: const Icon(Icons.fact_check_outlined, size: 17),
+                    label: const Text('Full Monthly Record'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _payrollService.printOrDownloadPayslipPdf(
+                    store: widget.store,
+                    slip: slip,
+                    empTransactions: empTx,
+                  ),
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                  label: const Text('PDF Payslip'),
                 ),
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                label: const Text('PDF Payslip'),
-              ),
+              ],
             ),
           ],
         ),
