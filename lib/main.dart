@@ -9,7 +9,7 @@ import 'models/employee_model.dart';
 import 'models/store_model.dart';
 import 'screens/auth_screen.dart';
 import 'screens/my_payroll_screen.dart';
-import 'screens/payroll_screen.dart' hide MyPayrollScreen;
+import 'screens/payroll_screen.dart';
 import 'screens/staff_screen.dart';
 import 'screens/store_settings_screen.dart';
 import 'screens/today_floor_screen.dart';
@@ -389,7 +389,8 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
-              Text('• Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate'),
+              Text(
+                  '• Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate'),
               Text('• Added 15-minute inactivity auto-logout for employee accounts'),
               Text('• Added last-used store code prefill on login'),
               SizedBox(height: 12),
@@ -398,7 +399,8 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               SizedBox(height: 6),
-              Text('• Moved employee payroll to a private My Payroll tab with hide/show toggle'),
+              Text(
+                  '• Moved employee payroll to a private My Payroll tab with hide/show toggle'),
               Text('• Open-ended On Hold status for staff with no fixed return date'),
               Text('• Case-insensitive username lookup & extreme-late safeguard'),
             ],
