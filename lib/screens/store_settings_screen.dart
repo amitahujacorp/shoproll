@@ -3,7 +3,6 @@ import 'package:geolocator/geolocator.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import '../services/attendance_service.dart';
-import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 import '../services/web_download.dart';
 import '../widgets/holiday_calendar_card.dart';
@@ -32,11 +31,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late TextEditingController _radiusCtrl;
   late TextEditingController _otBufferCtrl;
   late TextEditingController _graceCtrl;
-  late TextEditingController _latePenaltyCtrl;
+  late TextEditingController _extraMultCtrl;
 
-  late int _autoCloseHour;
-  late int _autoCloseMinute;
-  late String _selectedPayrollType;
   late String _divisorMode;
   late int _defaultWeeklyOff;
   late bool _allowMgrTx;
@@ -61,11 +57,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _otBufferCtrl = TextEditingController(text: s.otBufferMinutes.toString());
     _graceCtrl =
         TextEditingController(text: s.defaultMonthlyGraceMinutes.toString());
-    _latePenaltyCtrl =
-        TextEditingController(text: s.latePenaltyPerDay.toStringAsFixed(0));
-    _autoCloseHour = s.autoCloseHour;
-    _autoCloseMinute = s.autoCloseMinute;
-    _selectedPayrollType = s.pendingPayrollType ?? s.payrollType;
+    _extraMultCtrl =
+        TextEditingController(text: s.extraPayMultiplier.toStringAsFixed(1));
     _divisorMode = s.payrollDivisorMode;
     _defaultWeeklyOff = s.defaultWeeklyPaidOffDay;
     _allowMgrTx = s.allowManagerTransactions;
@@ -83,7 +76,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _radiusCtrl.dispose();
     _otBufferCtrl.dispose();
     _graceCtrl.dispose();
-    _latePenaltyCtrl.dispose();
+    _extraMultCtrl.dispose();
     super.dispose();
   }
 
@@ -97,13 +90,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         behavior: SnackBarBehavior.floating,
       ),
     );
-  }
-
-  double _calcShiftHours(int startH, int startM, int endH, int endM) {
-    final startMins = startH * 60 + startM;
-    int endMins = endH * 60 + endM;
-    if (endMins <= startMins) endMins += 24 * 60;
-    return double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
   }
 
   Future<TimeOfDay?> _pickTime24(BuildContext ctx, TimeOfDay initial) {
@@ -160,18 +146,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     setState(() => _saving = true);
 
     try {
-      final activeType = widget.store.payrollType;
-      String? pendingType = widget.store.pendingPayrollType;
-      String? pendingEffMonth = widget.store.pendingPayrollEffectiveMonth;
-
-      if (_selectedPayrollType != activeType) {
-        pendingType = _selectedPayrollType;
-        pendingEffMonth = PayrollService.nextMonthKey(DateTime.now());
-      } else {
-        pendingType = null;
-        pendingEffMonth = null;
-      }
-
       final updated = StoreModel(
         storeId: widget.store.storeId,
         storeCode: widget.store.storeCode,
@@ -186,17 +160,14 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         longitude: double.tryParse(_lngCtrl.text) ?? widget.store.longitude,
         geofenceRadiusMeters:
             (double.tryParse(_radiusCtrl.text) ?? 75.0).clamp(30.0, 300.0),
-        autoCloseHour: _autoCloseHour,
-        autoCloseMinute: _autoCloseMinute,
+        autoCloseHour: widget.store.autoCloseHour,
+        autoCloseMinute: widget.store.autoCloseMinute,
         otBufferMinutes:
             (int.tryParse(_otBufferCtrl.text) ?? 30).clamp(0, 180),
         defaultMonthlyGraceMinutes:
             (int.tryParse(_graceCtrl.text) ?? 180).clamp(0, 1440),
-        latePenaltyPerDay:
-            (double.tryParse(_latePenaltyCtrl.text) ?? 0.0).clamp(0.0, 10000.0),
-        payrollType: activeType,
-        pendingPayrollType: pendingType,
-        pendingPayrollEffectiveMonth: pendingEffMonth,
+        extraPayMultiplier:
+            (double.tryParse(_extraMultCtrl.text) ?? 1.0).clamp(0.5, 3.0),
         payrollDivisorMode: _divisorMode,
         defaultWeeklyPaidOffDay: _defaultWeeklyOff,
         allowManagerTransactions: _allowMgrTx,
@@ -206,11 +177,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       );
 
       await _storeService.updateStoreSettings(updated);
-      _toast(
-        pendingType != null
-            ? 'Settings saved! ${pendingType.toUpperCase()} payroll takes effect $pendingEffMonth-01.'
-            : 'Store settings saved!',
-      );
+      _toast('Store settings saved!');
     } catch (e) {
       _toast('Save failed: $e', isError: true);
     } finally {
@@ -237,81 +204,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     }
   }
 
-  Widget _buildModeRulesPreview(String nextMonth) {
-    final isHourly = _selectedPayrollType == 'hourly';
-    final isScheduledSwitch = _selectedPayrollType != widget.store.payrollType;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isHourly ? const Color(0xFFEFF6FF) : const Color(0xFFE6F4F1),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isHourly ? const Color(0xFFBFDBFE) : const Color(0xFFB7DFD7),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isHourly
-                    ? Icons.schedule_rounded
-                    : Icons.calendar_month_rounded,
-                size: 18,
-                color: isHourly
-                    ? const Color(0xFF1E3A8A)
-                    : const Color(0xFF0B5E58),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  isHourly
-                      ? 'Hourly Mode Rules (Net Hours × Hourly Rate)'
-                      : 'Monthly Fixed Mode Rules (Payable Days × Per-Day Rate)',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12.5,
-                    color: isHourly
-                        ? const Color(0xFF1E3A8A)
-                        : const Color(0xFF0B5E58),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            isHourly
-                ? '• Base pay = Net worked hours (excluding breaks) + paid holidays/offs × shift hours.\n'
-                    '• No late-day penalty (hourly pay already reflects actual hours).\n'
-                    '• Missing punch-outs hold pay at 0h until edited by Admin/Manager.'
-                : '• Base pay = (Present + 0.5×Half + Paid Offs + Holidays + Leaves) × (Monthly Base ÷ Divisor Days).\n'
-                    '• Late penalty = Late occurrences after grace × ₹${_latePenaltyCtrl.text.trim().isEmpty ? "0" : _latePenaltyCtrl.text.trim()}/day.\n'
-                    '• Past missing punch-outs auto-cap at scheduled shift close.',
-            style: const TextStyle(fontSize: 11.5, height: 1.35),
-          ),
-          if (isScheduledSwitch) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Scheduled Transition: Current month finishes in ${widget.store.payrollType.toUpperCase()} mode; ${_selectedPayrollType.toUpperCase()} mode begins $nextMonth-01 once you tap Save Store Settings.',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.deepOrange.shade800,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final nextMonth = PayrollService.nextMonthKey(DateTime.now());
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: ListView(
@@ -395,51 +289,38 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           ),
           const SizedBox(height: 12),
           _sectionCard(
-            title: 'Attendance & Payroll Rules',
+            title: 'Monthly Payroll & Grace Rules',
             icon: Icons.rule_rounded,
             children: [
-              DropdownButtonFormField<String>(
-                value: _selectedPayrollType,
-                decoration: const InputDecoration(
-                  labelText: 'Payroll Calculation System',
-                  border: OutlineInputBorder(),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE6F4F1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFB7DFD7)),
                 ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'monthly',
-                    child: Text('Monthly Fixed Salary (Day-Based + Shortfall)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'hourly',
-                    child: Text('Hourly Payroll System (Paid Per Net Hour)'),
-                  ),
-                ],
-                onChanged: widget.isAdmin
-                    ? (v) {
-                        if (v != null) setState(() => _selectedPayrollType = v);
-                      }
-                    : null,
+                child: const Text(
+                  'Unified Monthly Fixed Salary: Day thresholds (Full/Half) live on each Shift. '
+                  'Late arrivals, early exits, and breaks draw from the Monthly Grace Pool. '
+                  'OT & weekly-off extra pay at 1.0x; penalties/waivers are manual via Advance / Adjust.',
+                  style: TextStyle(fontSize: 12, height: 1.35),
+                ),
               ),
-              const SizedBox(height: 10),
-              _buildModeRulesPreview(nextMonth),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  if (_selectedPayrollType == 'monthly') ...[
-                    Expanded(
-                      child: TextField(
-                        controller: _graceCtrl,
-                        enabled: widget.isAdmin,
-                        keyboardType: TextInputType.number,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Monthly Shortfall Grace (mins)',
-                          border: OutlineInputBorder(),
-                        ),
+                  Expanded(
+                    child: TextField(
+                      controller: _graceCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Monthly Grace Pool (mins)',
+                        border: OutlineInputBorder(),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                  ],
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: TextField(
                       controller: _otBufferCtrl,
@@ -453,45 +334,50 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   ),
                 ],
               ),
-              if (_selectedPayrollType == 'monthly') ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _latePenaltyCtrl,
-                  enabled: widget.isAdmin,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Late Penalty per Late Day (₹, default 0)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: _divisorMode,
-                decoration: const InputDecoration(
-                  labelText: 'Daily / Hourly Base Divisor Formula',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'fixed_30',
-                    child: Text('Fixed 30 Days (Salary ÷ 30)'),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _divisorMode,
+                      decoration: const InputDecoration(
+                        labelText: 'Salary Divisor Formula',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'fixed_30',
+                          child: Text('Fixed 30 Days (÷ 30)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'calendar_days',
+                          child: Text('Calendar Days (28/30/31)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'working_days',
+                          child: Text('Working Days Only'),
+                        ),
+                      ],
+                      onChanged: widget.isAdmin
+                          ? (v) {
+                              if (v != null) setState(() => _divisorMode = v);
+                            }
+                          : null,
+                    ),
                   ),
-                  DropdownMenuItem(
-                    value: 'calendar_days',
-                    child: Text('Actual Calendar Days (28/30/31)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'working_days',
-                    child: Text('Working Days Only (Excludes Offs)'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _extraMultCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Off-Day Multiplier (1.0x)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
                   ),
                 ],
-                onChanged: widget.isAdmin
-                    ? (v) {
-                        if (v != null) setState(() => _divisorMode = v);
-                      }
-                    : null,
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<int>(
@@ -521,7 +407,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Show Earnings Watch to Employees'),
                 subtitle: const Text(
-                  'When OFF, staff only see Present, Absent, Half Days, Break, Late & Early Leave minutes',
+                  'When OFF, staff only see Present, Half Day, Absent, Extra Hours, OT & Grace Pool',
                   style: TextStyle(fontSize: 12),
                 ),
                 value: _showEarningsToEmployees,
@@ -532,10 +418,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Require Approval for Overtime'),
-                subtitle: const Text(
-                  'Queue extra hours in the Notification Bell so Admin/Manager can approve or adjust minutes before paying',
-                  style: TextStyle(fontSize: 12),
-                ),
                 value: _requireOtApproval,
                 onChanged: widget.isAdmin
                     ? (v) => setState(() => _requireOtApproval = v)
@@ -612,7 +494,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  '${s.formattedWindow} • Duration: ${_calcShiftHours(s.startHour, s.startMinute, s.endHour, s.endMinute).toStringAsFixed(1)}h • Daily Grace: ${s.dailyGraceMinutes}m',
+                  '${s.formattedWindow} • Full ≥ ${s.minFullDayHours}h • Half ≥ ${s.minHalfDayHours}h • Grace ${s.dailyGraceMinutes}m',
                   style: const TextStyle(fontSize: 12),
                 ),
                 trailing: widget.isAdmin
@@ -633,11 +515,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       title: 'Cloud Backup & Go-Live Reset',
       icon: Icons.cloud_download_outlined,
       children: [
-        const Text(
-          'Download a full JSON archive of your store settings, staff profiles, attendance records, and payroll snapshots for Google Drive safekeeping.',
-          style: TextStyle(fontSize: 12, color: Colors.black87),
-        ),
-        const SizedBox(height: 10),
         FilledButton.tonalIcon(
           onPressed: _exportingBackup ? null : _downloadFullBackup,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
@@ -649,11 +526,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           ),
         ),
         const Divider(height: 24),
-        const Text(
-          'Finished testing? Clear all attendance logs, advances, shop overrides, and test accounts to start fresh on Day 1.',
-          style: TextStyle(fontSize: 12, color: Colors.black87),
-        ),
-        const SizedBox(height: 10),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(46),
@@ -686,7 +558,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 'This permanently clears all attendance punches, advances/bonuses, shop timing overrides, and locked payroll snapshots.',
                 style: TextStyle(fontSize: 13),
               ),
-              const SizedBox(height: 8),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: deleteTestUsers,
@@ -697,7 +568,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 onChanged: (v) =>
                     setDialogState(() => deleteTestUsers = v ?? true),
               ),
-              const SizedBox(height: 8),
               TextField(
                 controller: confirmCtrl,
                 onChanged: (_) => setDialogState(() {}),
@@ -745,12 +615,23 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     final graceCtrl = TextEditingController(
       text: (existing?.dailyGraceMinutes ?? 0).toString(),
     );
+    final fullHrsCtrl = TextEditingController(
+      text: (existing?.minFullDayHours ?? 9.5).toString(),
+    );
+    final halfHrsCtrl = TextEditingController(
+      text: (existing?.minHalfDayHours ?? 4.5).toString(),
+    );
 
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final autoHours = _calcShiftHours(startH, startM, endH, endM);
+          final startMins = startH * 60 + startM;
+          int endMins = endH * 60 + endM;
+          if (endMins <= startMins) endMins += 24 * 60;
+          final autoHours =
+              double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
+
           return AlertDialog(
             title: Row(
               children: [
@@ -820,29 +701,43 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE6F4F1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Auto-Calculated Shift Duration: ${autoHours.toStringAsFixed(2)} hours',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: Color(0xFF0B5E58),
+                  Text(
+                    'Window Duration: ${autoHours.toStringAsFixed(2)} hrs',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: fullHrsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Full Day Min (h)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: halfHrsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Half Day Min (h)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: graceCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText:
-                          'Daily Grace Buffer (mins — set 0 for monthly pool only)',
+                      labelText: 'Morning Grace (mins)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -869,14 +764,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     endMinute: endM,
                     dailyGraceMinutes:
                         (int.tryParse(graceCtrl.text) ?? 0).clamp(0, 120),
+                    minFullDayHours:
+                        (double.tryParse(fullHrsCtrl.text) ?? 9.5)
+                            .clamp(1.0, 24.0),
                     minHalfDayHours:
-                        double.parse((autoHours * 0.5).toStringAsFixed(2)),
-                    minFullDayHours: autoHours,
+                        (double.tryParse(halfHrsCtrl.text) ?? 4.5)
+                            .clamp(0.5, 24.0),
                   );
                   await _storeService.saveShift(widget.store.storeId, shift);
                   if (!ctx.mounted) return;
                   Navigator.of(ctx).pop();
-                  _toast('Shift saved (${autoHours.toStringAsFixed(1)} hrs)!');
+                  _toast('Shift saved!');
                 },
                 child: const Text('Save Shift'),
               ),
