@@ -15,6 +15,10 @@ class StoreModel {
   final int defaultMonthlyGraceMinutes;
   final int minDaysForFullGracePool;
   final bool deductExcessGraceOnLock;
+  final bool punctualityRewardEnabled;
+  final String punctualityRewardMode; // 'none' | 'grace_minutes' | 'inr_per_day'
+  final int punctualityStreakDays;
+  final double punctualityRewardValue;
   final double extraPayMultiplier;
   final String payrollDivisorMode; // 'fixed_30' | 'calendar_days' | 'working_days'
   final int defaultWeeklyPaidOffDay; // 1=Mon..7=Sun, 0=None
@@ -40,6 +44,10 @@ class StoreModel {
     this.defaultMonthlyGraceMinutes = 180,
     this.minDaysForFullGracePool = 22,
     this.deductExcessGraceOnLock = true,
+    this.punctualityRewardEnabled = false,
+    this.punctualityRewardMode = 'none',
+    this.punctualityStreakDays = 7,
+    this.punctualityRewardValue = 30.0,
     this.extraPayMultiplier = 1.0,
     this.payrollDivisorMode = 'fixed_30',
     this.defaultWeeklyPaidOffDay = 7,
@@ -50,6 +58,14 @@ class StoreModel {
   });
 
   factory StoreModel.fromMap(String id, Map<String, dynamic> map) {
+    final enabled = map['punctualityRewardEnabled'] == true;
+    final rawMode = (map['punctualityRewardMode'] ?? 'none').toString();
+    final mode = enabled
+        ? (rawMode == 'grace_minutes' || rawMode == 'inr_per_day'
+            ? rawMode
+            : 'grace_minutes')
+        : 'none';
+
     return StoreModel(
       storeId: id,
       storeCode: (map['storeCode'] ?? '').toString().toUpperCase(),
@@ -69,6 +85,12 @@ class StoreModel {
       minDaysForFullGracePool:
           _toInt(map['minDaysForFullGracePool'], 22).clamp(1, 31),
       deductExcessGraceOnLock: map['deductExcessGraceOnLock'] != false,
+      punctualityRewardEnabled: enabled,
+      punctualityRewardMode: mode,
+      punctualityStreakDays:
+          _toInt(map['punctualityStreakDays'], 7).clamp(1, 31),
+      punctualityRewardValue:
+          _toDouble(map['punctualityRewardValue'], 30.0).clamp(0.0, 100000.0),
       extraPayMultiplier: _toDouble(map['extraPayMultiplier'], 1.0),
       payrollDivisorMode: (map['payrollDivisorMode'] ?? 'fixed_30').toString(),
       defaultWeeklyPaidOffDay: _toInt(map['defaultWeeklyPaidOffDay'], 7),
@@ -97,6 +119,10 @@ class StoreModel {
       'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
       'minDaysForFullGracePool': minDaysForFullGracePool,
       'deductExcessGraceOnLock': deductExcessGraceOnLock,
+      'punctualityRewardEnabled': punctualityRewardEnabled,
+      'punctualityRewardMode': punctualityRewardMode,
+      'punctualityStreakDays': punctualityStreakDays,
+      'punctualityRewardValue': punctualityRewardValue,
       'payrollType': 'monthly',
       'extraPayMultiplier': extraPayMultiplier,
       'payrollDivisorMode': payrollDivisorMode,
