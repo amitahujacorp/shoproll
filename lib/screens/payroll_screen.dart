@@ -106,7 +106,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: selectedEmp.uid,
+                  value: selectedEmp.uid,
                   decoration: const InputDecoration(
                     labelText: 'Employee',
                     border: OutlineInputBorder(),
@@ -128,7 +128,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
-                  initialValue: txType,
+                  value: txType,
                   decoration: const InputDecoration(
                     labelText: 'Entry Type',
                     border: OutlineInputBorder(),
