@@ -224,6 +224,22 @@ class PayrollService {
     return att.overtimeMinutes > 0 && att.pendingOvertimeMinutes == 0;
   }
 
+  int _effectiveGracePool({
+    required StoreModel store,
+    required EmployeeModel emp,
+    required int presentDays,
+    required int halfDays,
+  }) {
+    final basePool = emp.monthlyGraceMinutes > 0
+        ? emp.monthlyGraceMinutes
+        : store.defaultMonthlyGraceMinutes;
+    final attendedDays = presentDays + halfDays;
+    final minDays = store.minDaysForFullGracePool.clamp(1, 31);
+
+    if (attendedDays >= minDays) return basePool;
+    return ((basePool * attendedDays) / minDays).round().clamp(0, basePool);
+  }
+
   MonthlyPayslipSummary calculateEmployeePayroll({
     required StoreModel store,
     required EmployeeModel emp,
@@ -232,6 +248,7 @@ class PayrollService {
     required List<AttendanceModel> allAttendance,
     required List<StaffTransactionModel> allTransactions,
     required DayOverrideMap dayOverrides,
+    bool isMonthLocked = false,
   }) {
     final standardShiftHours = shift?.durationHours ?? 11.0;
     final minFullHours = shift?.minFullDayHours ?? 9.5;
@@ -334,9 +351,13 @@ class PayrollService {
         dayNetHours = rawMins.clamp(0, 1440) / 60.0;
       } else if (a.isClockedIn && a.punchInTime != null) {
         missingPunchOutCount++;
-        final closeTarget =
-            DateTime(dayDate.year, dayDate.month, dayDate.day,
-                store.autoCloseHour, store.autoCloseMinute);
+        final closeTarget = DateTime(
+          dayDate.year,
+          dayDate.month,
+          dayDate.day,
+          store.autoCloseHour,
+          store.autoCloseMinute,
+        );
         final autoClose =
             closeTarget.isAfter(a.punchInTime!) ? closeTarget : effectiveClose;
         final payableStart = a.punchInTime!.isBefore(effectiveOpen)
@@ -380,13 +401,7 @@ class PayrollService {
             break;
           case 'present':
           default:
-            if (a.isManualOverride) {
-              presentDays++;
-              regularWorkedHours += dayNetHours;
-              totalLateMins += a.lateMinutes;
-              totalEarlyMins += a.earlyLeaveMinutes;
-              totalBreakMins += a.breakMinutes;
-            } else if (hasCustomShopWindow) {
+            if (a.isManualOverride || hasCustomShopWindow) {
               presentDays++;
               regularWorkedHours += dayNetHours;
               totalLateMins += a.lateMinutes;
@@ -467,11 +482,14 @@ class PayrollService {
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
     final poolUsedMins = totalLateMins + totalEarlyMins + totalBreakMins;
-    final gracePool = emp.monthlyGraceMinutes > 0
-        ? emp.monthlyGraceMinutes
-        : store.defaultMonthlyGraceMinutes;
+    final effectivePool = _effectiveGracePool(
+      store: store,
+      emp: emp,
+      presentDays: presentDays,
+      halfDays: halfDays,
+    );
     final chargeableShortfallMins =
-        (poolUsedMins - gracePool).clamp(0, 100000);
+        (poolUsedMins - effectivePool).clamp(0, 100000);
 
     final exactBasePay = (payableDays * perDayRate) +
         (subHalfHourlyCreditHours * hourlyBaseRate);
@@ -502,12 +520,18 @@ class PayrollService {
     final earnedBasePay = exactBasePay.roundToDouble();
     final weeklyOffExtraPay = exactWeeklyOffExtraPay.roundToDouble();
     final overtimePay = exactOvertimePay.roundToDouble();
-    const shortfallPenalty = 0.0;
+
+    final shortfallPenalty =
+        (isMonthLocked && store.deductExcessGraceOnLock)
+            ? ((chargeableShortfallMins / 60.0) * hourlyBaseRate)
+                .roundToDouble()
+            : 0.0;
 
     final netPayable = (earnedBasePay +
             weeklyOffExtraPay +
             overtimePay +
             bonusTotal -
+            shortfallPenalty -
             advanceTotal -
             deductionTotal)
         .roundToDouble();
@@ -544,7 +568,7 @@ class PayrollService {
       missingPunchOutCount: missingPunchOutCount,
       totalLateMinutes: totalLateMins,
       totalEarlyLeaveMinutes: totalEarlyMins,
-      graceMinutesAllowed: gracePool,
+      graceMinutesAllowed: effectivePool,
       chargeableShortfallMinutes: chargeableShortfallMins,
       totalOvertimeMinutes: approvedOtMins,
       earnedBasePay: earnedBasePay,
@@ -555,6 +579,7 @@ class PayrollService {
       advanceTotal: advanceTotal,
       deductionTotal: deductionTotal,
       netPayable: netPayable,
+      isLockedSnapshot: isMonthLocked,
     );
   }
 
@@ -564,12 +589,17 @@ class PayrollService {
     required List<MonthlyPayslipSummary> slips,
   }) async {
     final doc = pw.Document();
-    double sumBase = 0, sumExtra = 0, sumBonus = 0, sumDed = 0, sumAdv = 0, sumNet = 0;
+    double sumBase = 0,
+        sumExtra = 0,
+        sumBonus = 0,
+        sumDed = 0,
+        sumAdv = 0,
+        sumNet = 0;
     for (final s in slips) {
       sumBase += s.earnedBasePay;
       sumExtra += s.overtimePay + s.weeklyOffExtraPay;
       sumBonus += s.bonusTotal;
-      sumDed += s.deductionTotal;
+      sumDed += s.deductionTotal + s.shortfallPenalty;
       sumAdv += s.advanceTotal;
       sumNet += s.netPayable;
     }
@@ -629,7 +659,7 @@ class PayrollService {
                 'Base Earned',
                 'OT + Off',
                 'Bonus/Adj+',
-                'Ded/Adj-',
+                'Ded/Pool-',
                 'Advance',
                 'Net Payable',
               ],
@@ -646,7 +676,7 @@ class PayrollService {
                     s.earnedBasePay.toStringAsFixed(0),
                     (s.overtimePay + s.weeklyOffExtraPay).toStringAsFixed(0),
                     s.bonusTotal.toStringAsFixed(0),
-                    s.deductionTotal.toStringAsFixed(0),
+                    (s.deductionTotal + s.shortfallPenalty).toStringAsFixed(0),
                     s.advanceTotal.toStringAsFixed(0),
                     'Rs. ${s.netPayable.toStringAsFixed(0)}',
                   ],
@@ -685,12 +715,12 @@ class PayrollService {
   }) async {
     final buf = StringBuffer()
       ..writeln(
-        'Staff Name,Username,Role,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Approved OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus & Positive Adj,Deductions & Negative Adj,Advances,Net Payable',
+        'Staff Name,Username,Role,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Grace Pool Allowed,Excess Grace Mins,Approved OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus & Positive Adj,Pool Penalty,Deductions & Negative Adj,Advances,Net Payable',
       );
     for (final s in slips) {
       final safeName = '"${s.employeeName.replaceAll('"', '""')}"';
       buf.writeln(
-        '$safeName,${s.username},${s.role},${s.monthlyBaseSalary.toStringAsFixed(0)},${s.presentDays},${s.halfDays},${s.paidOffDays},${s.approvedLeaveDays},${s.absentDays},${s.totalNetWorkedHours.toStringAsFixed(1)},${s.totalLateMinutes},${s.totalEarlyLeaveMinutes},${s.totalOvertimeMinutes},${s.earnedBasePay.toStringAsFixed(0)},${s.weeklyOffExtraPay.toStringAsFixed(0)},${s.overtimePay.toStringAsFixed(0)},${s.bonusTotal.toStringAsFixed(0)},${s.deductionTotal.toStringAsFixed(0)},${s.advanceTotal.toStringAsFixed(0)},${s.netPayable.toStringAsFixed(0)}',
+        '$safeName,${s.username},${s.role},${s.monthlyBaseSalary.toStringAsFixed(0)},${s.presentDays},${s.halfDays},${s.paidOffDays},${s.approvedLeaveDays},${s.absentDays},${s.totalNetWorkedHours.toStringAsFixed(1)},${s.totalLateMinutes},${s.totalEarlyLeaveMinutes},${s.graceMinutesAllowed},${s.chargeableShortfallMinutes},${s.totalOvertimeMinutes},${s.earnedBasePay.toStringAsFixed(0)},${s.weeklyOffExtraPay.toStringAsFixed(0)},${s.overtimePay.toStringAsFixed(0)},${s.bonusTotal.toStringAsFixed(0)},${s.shortfallPenalty.toStringAsFixed(0)},${s.deductionTotal.toStringAsFixed(0)},${s.advanceTotal.toStringAsFixed(0)},${s.netPayable.toStringAsFixed(0)}',
       );
     }
 
@@ -748,7 +778,7 @@ class PayrollService {
               'Present: ${slip.presentDays} • Half: ${slip.halfDays} • Offs: ${slip.paidOffDays} • Absent: ${slip.absentDays}',
             ),
             pw.Text(
-              'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h • Approved OT: ${slip.totalOvertimeMinutes}m',
+              'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h • Approved OT: ${slip.totalOvertimeMinutes}m • Grace Pool: ${slip.graceMinutesAllowed}m',
             ),
             pw.SizedBox(height: 12),
             pw.TableHelper.fromTextArray(
@@ -761,6 +791,7 @@ class PayrollService {
                 ],
                 ['Overtime (1.0x)', slip.overtimePay.toStringAsFixed(0)],
                 ['Bonus / Adj+', slip.bonusTotal.toStringAsFixed(0)],
+                ['Pool Penalty', '-${slip.shortfallPenalty.toStringAsFixed(0)}'],
                 ['Advances', '-${slip.advanceTotal.toStringAsFixed(0)}'],
                 ['Deductions / Adj-', '-${slip.deductionTotal.toStringAsFixed(0)}'],
                 ['Net Payable', slip.netPayable.toStringAsFixed(0)],
