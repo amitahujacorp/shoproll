@@ -6,6 +6,7 @@ import '../services/attendance_service.dart';
 import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 import '../services/web_download.dart';
+import '../widgets/holiday_calendar_card.dart';
 
 class StoreSettingsScreen extends StatefulWidget {
   final StoreModel store;
@@ -121,8 +122,10 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       }
       if (perm == LocationPermission.denied ||
           perm == LocationPermission.deniedForever) {
-        _toast('Location permission denied. Allow GPS in browser settings.',
-            isError: true);
+        _toast(
+          'Location permission denied. Allow GPS in browser settings.',
+          isError: true,
+        );
         return;
       }
 
@@ -137,7 +140,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         _lngCtrl.text = pos.longitude.toStringAsFixed(6);
       });
       _toast(
-          'Captured GPS (±${pos.accuracy.toStringAsFixed(0)}m accuracy). Tap Save Settings!');
+        'Captured GPS (±${pos.accuracy.toStringAsFixed(0)}m accuracy). Tap Save Settings!',
+      );
     } catch (e) {
       _toast('Could not read GPS: $e', isError: true);
     } finally {
@@ -150,7 +154,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     setState(() => _saving = true);
 
     try {
-      String activeType = widget.store.payrollType;
+      final activeType = widget.store.payrollType;
       String? pendingType = widget.store.pendingPayrollType;
       String? pendingEffMonth = widget.store.pendingPayrollEffectiveMonth;
 
@@ -193,9 +197,11 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       );
 
       await _storeService.updateStoreSettings(updated);
-      _toast(pendingType != null
-          ? 'Settings saved! ${pendingType.toUpperCase()} payroll takes effect $pendingEffMonth-01.'
-          : 'Store settings saved!');
+      _toast(
+        pendingType != null
+            ? 'Settings saved! ${pendingType.toUpperCase()} payroll takes effect $pendingEffMonth-01.'
+            : 'Store settings saved!',
+      );
     } catch (e) {
       _toast('Save failed: $e', isError: true);
     } finally {
@@ -470,6 +476,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          HolidayCalendarCard(store: widget.store),
+          const SizedBox(height: 12),
           _buildShiftsSection(),
           if (widget.isAdmin) ...[
             const SizedBox(height: 12),
@@ -497,13 +505,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               : null,
           children: [
             if (shifts.isEmpty)
-              const Text('No shifts configured yet.',
-                  style: TextStyle(color: Colors.black54)),
+              const Text(
+                'No shifts configured yet.',
+                style: TextStyle(color: Colors.black54),
+              ),
             for (final s in shifts)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(s.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                title: Text(
+                  s.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
                 subtitle: Text(
                   '${s.formattedWindow} • Duration: ${_calcShiftHours(s.startHour, s.startMinute, s.endHour, s.endMinute).toStringAsFixed(1)}h • Daily Grace: ${s.dailyGraceMinutes}m',
                   style: const TextStyle(fontSize: 12),
@@ -535,9 +547,11 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           onPressed: _exportingBackup ? null : _downloadFullBackup,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
           icon: const Icon(Icons.download_rounded, size: 18),
-          label: Text(_exportingBackup
-              ? 'Preparing Backup...'
-              : 'Download Full Store Backup (.JSON)'),
+          label: Text(
+            _exportingBackup
+                ? 'Preparing Backup...'
+                : 'Download Full Store Backup (.JSON)',
+          ),
         ),
         const Divider(height: 24),
         const Text(
@@ -605,8 +619,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(
-                  backgroundColor: Colors.red.shade700),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
               onPressed: (confirmCtrl.text.trim() != 'RESET' || resetting)
                   ? null
                   : () async {
@@ -635,7 +648,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     int endH = existing?.endHour ?? 21;
     int endM = existing?.endMinute ?? 0;
     final graceCtrl = TextEditingController(
-        text: (existing?.dailyGraceMinutes ?? 0).toString());
+      text: (existing?.dailyGraceMinutes ?? 0).toString(),
+    );
 
     showDialog<void>(
       context: context,
@@ -646,7 +660,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             title: Row(
               children: [
                 Expanded(
-                    child: Text(existing == null ? 'Add New Shift' : 'Edit Shift')),
+                  child: Text(existing == null ? 'Add New Shift' : 'Edit Shift'),
+                ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(ctx).pop(),
@@ -683,7 +698,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                             }
                           },
                           child: Text(
-                              'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}'),
+                            'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}',
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -702,7 +718,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                             }
                           },
                           child: Text(
-                              'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}'),
+                            'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}',
+                          ),
                         ),
                       ),
                     ],
