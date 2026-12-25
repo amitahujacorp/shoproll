@@ -491,7 +491,7 @@ class PayrollService {
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      // Placeholder until StoreModel adds latePenaltyPerDay.
+      // Placeholder until StoreModel defines latePenaltyPerDay.
       exactShortfallPenalty = lateOccurrencesAfterGrace * 0.0;
     }
 
