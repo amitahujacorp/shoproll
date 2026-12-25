@@ -82,25 +82,33 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     return '$y-$m-$d';
   }
 
-  CollectionReference> _overridesCollection() {
+  CollectionReference _overridesCollection() {
     return _db
         .collection('stores')
         .doc(widget.store.storeId)
         .collection('day_overrides');
   }
 
-  DocumentReference> _overrideDoc(String dateKey) {
+  DocumentReference _overrideDoc(String dateKey) {
     return _overridesCollection().doc(dateKey);
   }
 
-  Stream> _streamOverrides(String monthKey) {
+  Stream _streamOverrides(String monthKey) {
     return _overridesCollection()
         .where('monthKey', isEqualTo: monthKey)
         .snapshots(includeMetadataChanges: true)
         .map((snap) {
       final map = <String, _DayOverrideEntry>{};
       for (final d in snap.docs) {
-        map[d.id] = _DayOverrideEntry.fromMap(d.id, d.data());
+        final raw = d.data();
+        if (raw is Map<String, dynamic>) {
+          map[d.id] = _DayOverrideEntry.fromMap(d.id, raw);
+        } else if (raw is Map) {
+          map[d.id] = _DayOverrideEntry.fromMap(
+            d.id,
+            Map<String, dynamic>.from(raw),
+          );
+        }
       }
       return map;
     });
@@ -262,10 +270,13 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
           ),
         ],
       ),
-      child: StreamBuilder>(
+      child: StreamBuilder(
         stream: _streamOverrides(monthKey),
         builder: (context, snap) {
-          final overrides = snap.data ?? const <String, _DayOverrideEntry>{};
+          final rawData = snap.data;
+          final overrides = rawData is Map
+              ? rawData.cast<String, _DayOverrideEntry>()
+              : const <String, _DayOverrideEntry>{};
           final holidayCount =
               overrides.values.where((e) => e.type == 'holiday').length;
           final timingCount =
