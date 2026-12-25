@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
@@ -22,6 +23,10 @@ class StoreSettingsScreen extends StatefulWidget {
 }
 
 class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
   final StoreService _storeService = StoreService();
 
   late TextEditingController _nameCtrl;
@@ -31,10 +36,16 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late TextEditingController _radiusCtrl;
   late TextEditingController _otBufferCtrl;
   late TextEditingController _graceCtrl;
+  late TextEditingController _minDaysGraceCtrl;
+  late TextEditingController _streakDaysCtrl;
+  late TextEditingController _rewardValCtrl;
   late TextEditingController _extraMultCtrl;
 
   late String _divisorMode;
   late int _defaultWeeklyOff;
+  late bool _deductExcessGraceOnLock;
+  late bool _punctualityEnabled;
+  late String _punctualityMode;
   late bool _allowMgrTx;
   late bool _allowMgrEdits;
   late bool _requireOtApproval;
@@ -57,10 +68,20 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _otBufferCtrl = TextEditingController(text: s.otBufferMinutes.toString());
     _graceCtrl =
         TextEditingController(text: s.defaultMonthlyGraceMinutes.toString());
+    _minDaysGraceCtrl =
+        TextEditingController(text: s.minDaysForFullGracePool.toString());
+    _streakDaysCtrl =
+        TextEditingController(text: s.punctualityStreakDays.toString());
+    _rewardValCtrl =
+        TextEditingController(text: s.punctualityRewardValue.toStringAsFixed(0));
     _extraMultCtrl =
         TextEditingController(text: s.extraPayMultiplier.toStringAsFixed(1));
     _divisorMode = s.payrollDivisorMode;
     _defaultWeeklyOff = s.defaultWeeklyPaidOffDay;
+    _deductExcessGraceOnLock = s.deductExcessGraceOnLock;
+    _punctualityEnabled = s.punctualityRewardEnabled;
+    _punctualityMode =
+        (s.punctualityRewardMode == 'inr_per_day') ? 'inr_per_day' : 'grace_minutes';
     _allowMgrTx = s.allowManagerTransactions;
     _allowMgrEdits = s.allowManagerPunchEdits;
     _requireOtApproval = s.requireOvertimeApproval;
@@ -76,6 +97,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _radiusCtrl.dispose();
     _otBufferCtrl.dispose();
     _graceCtrl.dispose();
+    _minDaysGraceCtrl.dispose();
+    _streakDaysCtrl.dispose();
+    _rewardValCtrl.dispose();
     _extraMultCtrl.dispose();
     super.dispose();
   }
@@ -86,7 +110,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
+        backgroundColor: isError ? Colors.red.shade700 : _teal,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -142,10 +166,15 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   }
 
   Future<void> _saveSettings() async {
-    if (!widget.isAdmin) return;
+    if (!widget.isAdmin || _saving) return;
     setState(() => _saving = true);
 
     try {
+      final streakDays =
+          (int.tryParse(_streakDaysCtrl.text) ?? 7).clamp(1, 31);
+      final rewardVal =
+          (double.tryParse(_rewardValCtrl.text) ?? 30.0).clamp(0.0, 100000.0);
+
       final updated = StoreModel(
         storeId: widget.store.storeId,
         storeCode: widget.store.storeCode,
@@ -166,6 +195,13 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             (int.tryParse(_otBufferCtrl.text) ?? 30).clamp(0, 180),
         defaultMonthlyGraceMinutes:
             (int.tryParse(_graceCtrl.text) ?? 180).clamp(0, 1440),
+        minDaysForFullGracePool:
+            (int.tryParse(_minDaysGraceCtrl.text) ?? 22).clamp(1, 31),
+        deductExcessGraceOnLock: _deductExcessGraceOnLock,
+        punctualityRewardEnabled: _punctualityEnabled,
+        punctualityRewardMode: _punctualityEnabled ? _punctualityMode : 'none',
+        punctualityStreakDays: streakDays,
+        punctualityRewardValue: rewardVal,
         extraPayMultiplier:
             (double.tryParse(_extraMultCtrl.text) ?? 1.0).clamp(0.5, 3.0),
         payrollDivisorMode: _divisorMode,
@@ -204,16 +240,367 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     }
   }
 
+  void _openHolidayCalendarSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFFF6FAF9),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.85,
+        minChildSize: 0.55,
+        maxChildSize: 0.95,
+        builder: (ctx, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  const Icon(Icons.event_note_rounded, color: _teal),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Holidays & Custom Store Hours',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: _navy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: scrollCtrl,
+                  child: HolidayCalendarCard(store: widget.store),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
+      floatingActionButton: widget.isAdmin
+          ? FloatingActionButton.extended(
+              backgroundColor: _teal,
+              foregroundColor: Colors.white,
+              onPressed: _saving ? null : _saveSettings,
+              icon: const Icon(Icons.save_rounded),
+              label: Text(_saving ? 'Saving...' : 'Save Settings'),
+            )
+          : null,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
         children: [
+          _buildHeroBanner(),
+          const SizedBox(height: 12),
+          _buildHolidayLauncherCard(),
+          const SizedBox(height: 12),
+          _sectionCard(
+            title: 'Monthly Payroll & Grace Rules',
+            icon: Icons.rule_rounded,
+            accentColor: _teal,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE6F4F1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFB7DFD7)),
+                ),
+                child: const Text(
+                  'Unified Monthly Fixed Salary: Day thresholds (Full/Half) live on each Shift. '
+                  'Grace minutes unlock once staff complete the minimum present days below (Half day = 0.5).',
+                  style: TextStyle(fontSize: 12, height: 1.35, color: _teal),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _graceCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Monthly Grace Pool (mins)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _minDaysGraceCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Min Days for Grace Pool',
+                        helperText: 'Half day = 0.5 day',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _otBufferCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'OT Start Buffer (mins)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _extraMultCtrl,
+                      enabled: widget.isAdmin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Off-Day Multiplier (1.0x)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _divisorMode,
+                      decoration: const InputDecoration(
+                        labelText: 'Salary Divisor Formula',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'fixed_30',
+                          child: Text('Fixed 30 Days (÷ 30)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'calendar_days',
+                          child: Text('Calendar Days (28/30/31)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'working_days',
+                          child: Text('Working Days Only'),
+                        ),
+                      ],
+                      onChanged: widget.isAdmin
+                          ? (v) {
+                              if (v != null) setState(() => _divisorMode = v);
+                            }
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _defaultWeeklyOff,
+                      decoration: const InputDecoration(
+                        labelText: 'Default Weekly Off',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 7, child: Text('Sunday')),
+                        DropdownMenuItem(value: 1, child: Text('Monday')),
+                        DropdownMenuItem(value: 2, child: Text('Tuesday')),
+                        DropdownMenuItem(value: 3, child: Text('Wednesday')),
+                        DropdownMenuItem(value: 4, child: Text('Thursday')),
+                        DropdownMenuItem(value: 5, child: Text('Friday')),
+                        DropdownMenuItem(value: 6, child: Text('Saturday')),
+                        DropdownMenuItem(value: 0, child: Text('None')),
+                      ],
+                      onChanged: widget.isAdmin
+                          ? (v) {
+                              if (v != null) {
+                                setState(() => _defaultWeeklyOff = v);
+                              }
+                            }
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('Deduct Excess Grace Minutes on Lock'),
+                subtitle: const Text(
+                  'Applies minute deduction above pool only when the month is locked',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _deductExcessGraceOnLock,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _deductExcessGraceOnLock = v)
+                    : null,
+              ),
+              const Divider(height: 18),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('On-Time Milestone Bonus'),
+                subtitle: const Text(
+                  'Present within shift morning grace (half days & manual edits excluded)',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _punctualityEnabled,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _punctualityEnabled = v)
+                    : null,
+              ),
+              if (_punctualityEnabled) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: _punctualityMode,
+                  decoration: const InputDecoration(
+                    labelText: 'Milestone Reward Type',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'grace_minutes',
+                      child: Text('Bonus Grace Minutes (Live Pool)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'inr_per_day',
+                      child: Text('Per-Day INR Bonus (Live Payout)'),
+                    ),
+                  ],
+                  onChanged: widget.isAdmin
+                      ? (v) {
+                          if (v != null) setState(() => _punctualityMode = v);
+                        }
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _streakDaysCtrl,
+                        enabled: widget.isAdmin,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'On-Time Days (n)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _rewardValCtrl,
+                        enabled: widget.isAdmin,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        decoration: InputDecoration(
+                          labelText: _punctualityMode == 'inr_per_day'
+                              ? 'Bonus ₹ / day'
+                              : 'Bonus Grace (mins)',
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const Divider(height: 18),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('Show Earnings Watch to Employees'),
+                subtitle: const Text(
+                  'When OFF, staff only see attendance, OT & grace pool countdown',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _showEarningsToEmployees,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _showEarningsToEmployees = v)
+                    : null,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('Require Approval for Overtime'),
+                value: _requireOtApproval,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _requireOtApproval = v)
+                    : null,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('Allow Managers to Log Advances & Bonuses'),
+                value: _allowMgrTx,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _allowMgrTx = v)
+                    : null,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: _teal,
+                title: const Text('Allow Managers to Edit Staff Punches'),
+                value: _allowMgrEdits,
+                onChanged: widget.isAdmin
+                    ? (v) => setState(() => _allowMgrEdits = v)
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildShiftsSection(),
+          const SizedBox(height: 12),
           _sectionCard(
             title: 'Store Geofence & GPS Location',
             icon: Icons.location_on_rounded,
+            accentColor: _navy,
             children: [
               TextField(
                 controller: _nameCtrl,
@@ -287,180 +674,110 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          _sectionCard(
-            title: 'Monthly Payroll & Grace Rules',
-            icon: Icons.rule_rounded,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE6F4F1),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFB7DFD7)),
-                ),
-                child: const Text(
-                  'Unified Monthly Fixed Salary: Day thresholds (Full/Half) live on each Shift. '
-                  'Late arrivals, early exits, and breaks draw from the Monthly Grace Pool. '
-                  'OT & weekly-off extra pay at 1.0x; penalties/waivers are manual via Advance / Adjust.',
-                  style: TextStyle(fontSize: 12, height: 1.35),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _graceCtrl,
-                      enabled: widget.isAdmin,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Monthly Grace Pool (mins)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _otBufferCtrl,
-                      enabled: widget.isAdmin,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'OT Start Buffer (mins)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _divisorMode,
-                      decoration: const InputDecoration(
-                        labelText: 'Salary Divisor Formula',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'fixed_30',
-                          child: Text('Fixed 30 Days (÷ 30)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'calendar_days',
-                          child: Text('Calendar Days (28/30/31)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'working_days',
-                          child: Text('Working Days Only'),
-                        ),
-                      ],
-                      onChanged: widget.isAdmin
-                          ? (v) {
-                              if (v != null) setState(() => _divisorMode = v);
-                            }
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _extraMultCtrl,
-                      enabled: widget.isAdmin,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Off-Day Multiplier (1.0x)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                value: _defaultWeeklyOff,
-                decoration: const InputDecoration(
-                  labelText: 'Default Weekly Paid Off Day',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 7, child: Text('Sunday')),
-                  DropdownMenuItem(value: 1, child: Text('Monday')),
-                  DropdownMenuItem(value: 2, child: Text('Tuesday')),
-                  DropdownMenuItem(value: 3, child: Text('Wednesday')),
-                  DropdownMenuItem(value: 4, child: Text('Thursday')),
-                  DropdownMenuItem(value: 5, child: Text('Friday')),
-                  DropdownMenuItem(value: 6, child: Text('Saturday')),
-                  DropdownMenuItem(value: 0, child: Text('None')),
-                ],
-                onChanged: widget.isAdmin
-                    ? (v) {
-                        if (v != null) setState(() => _defaultWeeklyOff = v);
-                      }
-                    : null,
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Show Earnings Watch to Employees'),
-                subtitle: const Text(
-                  'When OFF, staff only see Present, Half Day, Absent, Extra Hours, OT & Grace Pool',
-                  style: TextStyle(fontSize: 12),
-                ),
-                value: _showEarningsToEmployees,
-                onChanged: widget.isAdmin
-                    ? (v) => setState(() => _showEarningsToEmployees = v)
-                    : null,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Require Approval for Overtime'),
-                value: _requireOtApproval,
-                onChanged: widget.isAdmin
-                    ? (v) => setState(() => _requireOtApproval = v)
-                    : null,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Allow Managers to Log Advances & Bonuses'),
-                value: _allowMgrTx,
-                onChanged: widget.isAdmin
-                    ? (v) => setState(() => _allowMgrTx = v)
-                    : null,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Allow Managers to Edit Staff Punches'),
-                value: _allowMgrEdits,
-                onChanged: widget.isAdmin
-                    ? (v) => setState(() => _allowMgrEdits = v)
-                    : null,
-              ),
-              if (widget.isAdmin) ...[
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _saveSettings,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  icon: const Icon(Icons.save_rounded),
-                  label: Text(_saving ? 'Saving...' : 'Save Store Settings'),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 12),
-          HolidayCalendarCard(store: widget.store),
-          const SizedBox(height: 12),
-          _buildShiftsSection(),
           if (widget.isAdmin) ...[
             const SizedBox(height: 12),
             _buildBackupAndResetSection(),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildHeroBanner() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [_teal, _navy],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: _teal.withValues(alpha: 0.14),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.storefront_rounded,
+              color: Colors.white,
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.store.storeName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Code: ${widget.store.storeCode} • Grace ${widget.store.defaultMonthlyGraceMinutes}m (${widget.store.minDaysForFullGracePool}d min)',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHolidayLauncherCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border(
+          left: const BorderSide(color: Color(0xFFD97706), width: 4),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
+        ),
+      ),
+      child: ListTile(
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: CircleAvatar(
+          backgroundColor: const Color(0xFFFEF3C7),
+          foregroundColor: const Color(0xFFB45309),
+          child: const Icon(Icons.calendar_month_rounded),
+        ),
+        title: const Text(
+          'Holidays & Custom Store Hours',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+        ),
+        subtitle: const Text(
+          'Mark festival paid holidays, late openings, or early closings in full-screen calendar',
+          style: TextStyle(fontSize: 12),
+        ),
+        trailing: FilledButton.tonalIcon(
+          onPressed: _openHolidayCalendarSheet,
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: const Text('Open'),
+        ),
+        onTap: _openHolidayCalendarSheet,
       ),
     );
   }
@@ -473,8 +790,9 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         return _sectionCard(
           title: 'Store Shifts (${shifts.length})',
           icon: Icons.access_time_filled_rounded,
+          accentColor: const Color(0xFF6D28D9),
           trailing: widget.isAdmin
-              ? TextButton.icon(
+              ? FilledButton.tonalIcon(
                   onPressed: () => _openShiftDialog(null),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Add Shift'),
@@ -487,22 +805,33 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 style: TextStyle(color: Colors.black54),
               ),
             for (final s in shifts)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  s.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF6FAF9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _surfaceBorder),
                 ),
-                subtitle: Text(
-                  '${s.formattedWindow} • Full ≥ ${s.minFullDayHours}h • Half ≥ ${s.minHalfDayHours}h • Grace ${s.dailyGraceMinutes}m',
-                  style: const TextStyle(fontSize: 12),
+                child: ListTile(
+                  title: Text(
+                    s.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${s.formattedWindow} • Full ≥ ${s.minFullDayHours}h • Half ≥ ${s.minHalfDayHours}h • Grace ${s.dailyGraceMinutes}m',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: widget.isAdmin
+                      ? IconButton(
+                          icon: const Icon(Icons.edit_outlined,
+                              size: 20, color: _teal),
+                          onPressed: () => _openShiftDialog(s),
+                        )
+                      : null,
                 ),
-                trailing: widget.isAdmin
-                    ? IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        onPressed: () => _openShiftDialog(s),
-                      )
-                    : null,
               ),
           ],
         );
@@ -514,6 +843,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     return _sectionCard(
       title: 'Cloud Backup & Go-Live Reset',
       icon: Icons.cloud_download_outlined,
+      accentColor: const Color(0xFFB91C1C),
       children: [
         FilledButton.tonalIcon(
           onPressed: _exportingBackup ? null : _downloadFullBackup,
@@ -788,14 +1118,20 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   Widget _sectionCard({
     required String title,
     required IconData icon,
+    required Color accentColor,
     Widget? trailing,
     required List<Widget> children,
   }) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border(
+          left: BorderSide(color: accentColor, width: 4),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -804,7 +1140,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           children: [
             Row(
               children: [
-                Icon(icon, color: const Color(0xFF0B5E58), size: 20),
+                Icon(icon, color: accentColor, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
