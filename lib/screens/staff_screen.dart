@@ -74,6 +74,13 @@ class _StaffScreenState extends State<StaffScreen> {
     return double.parse(raw.toStringAsFixed(1));
   }
 
+  int _resolveGraceForDisplay(EmployeeModel emp) {
+    if (emp.monthlyGraceMinutes <= 0) {
+      return widget.store.defaultMonthlyGraceMinutes;
+    }
+    return emp.monthlyGraceMinutes;
+  }
+
   Future<void> _captureOrPickPhoto(EmployeeModel emp) async {
     if (!_canManageStaff && emp.uid != widget.currentUser.uid) return;
 
@@ -523,6 +530,13 @@ class _StaffScreenState extends State<StaffScreen> {
       accentColor = const Color(0xFFB45309);
     }
 
+    final autoOt = _computeAutoOtRate(
+      monthlySalary: emp.monthlyBaseSalary,
+      shift: shift,
+    );
+    final graceDisplay = _resolveGraceForDisplay(emp);
+    final isCustomGrace = emp.monthlyGraceMinutes > 0;
+
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 5),
       decoration: BoxDecoration(
@@ -586,7 +600,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       } else if (action == 'reset_pin') {
                         _openResetPinDialog(emp);
                       } else if (action == 'revision') {
-                        _openSalaryRevisionDialog(emp);
+                        _openSalaryRevisionDialog(emp, shift);
                       } else if (action == 'unbind') {
                         _confirmUnbindDevice(emp);
                       } else if (action == 'delete_test') {
@@ -694,7 +708,14 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (_isAdmin)
                   _infoPill(
                     Icons.payments_outlined,
-                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo (MONTHLY) • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr',
+                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo • OT ₹${autoOt.toStringAsFixed(1)}/hr',
+                  ),
+                if (_isAdmin)
+                  _infoPill(
+                    Icons.timer_outlined,
+                    isCustomGrace
+                        ? 'Grace: ${graceDisplay}m (Custom)'
+                        : 'Grace: ${graceDisplay}m (Store Default)',
                   ),
                 _infoPill(
                   hasBoundDevice
@@ -748,6 +769,49 @@ class _StaffScreenState extends State<StaffScreen> {
         Icon(icon, size: 15, color: color),
         const SizedBox(width: 4),
         Text(text, style: TextStyle(fontSize: 12, color: color)),
+      ],
+    );
+  }
+
+  Widget _graceOverrideField({
+    required TextEditingController graceCtrl,
+    required bool isCustomGrace,
+    required VoidCallback onToggleOverride,
+  }) {
+    final storeDefault = widget.store.defaultMonthlyGraceMinutes;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: graceCtrl,
+            enabled: isCustomGrace,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              labelText: isCustomGrace
+                  ? 'Monthly Grace (Custom mins)'
+                  : 'Monthly Grace (Store: ${storeDefault}m)',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          onPressed: () {
+            onToggleOverride();
+            if (!isCustomGrace) {
+              graceCtrl.text = storeDefault.toString();
+            } else {
+              graceCtrl.text = storeDefault.toString();
+            }
+          },
+          icon: Icon(
+            isCustomGrace ? Icons.sync_rounded : Icons.tune_rounded,
+            size: 16,
+          ),
+          label: Text(isCustomGrace ? 'Use Store' : 'Override'),
+        ),
       ],
     );
   }
@@ -916,11 +980,10 @@ class _StaffScreenState extends State<StaffScreen> {
     DateTime joinDateObj = DateTime.now();
     DateTime? dobObj;
     bool isTestUser = false;
-    String otRateMode = 'auto';
+    bool isCustomGrace = false;
     bool saving = false;
 
     void recalcAutoOt() {
-      if (otRateMode != 'auto') return;
       final sal = double.tryParse(salaryCtrl.text) ?? 0.0;
       ShiftModel? matchedShift;
       for (final s in shifts) {
@@ -1140,23 +1203,6 @@ class _StaffScreenState extends State<StaffScreen> {
                   ],
                   if (_isAdmin) ...[
                     const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4F1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Pay Scheme: Monthly Fixed Salary (Unified Engine)',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _teal,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -1175,70 +1221,31 @@ class _StaffScreenState extends State<StaffScreen> {
                         Expanded(
                           child: TextField(
                             controller: otCtrl,
-                            enabled: otRateMode == 'manual',
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              labelText: otRateMode == 'auto'
-                                  ? 'Auto OT (₹/hr)'
-                                  : 'Manual OT (₹/hr)',
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            otRateMode == 'auto'
-                                ? 'Auto OT = Salary ÷ ${widget.store.payrollDivisorMode == "working_days" ? 26 : 30} days ÷ shift hrs'
-                                : 'Manual custom OT hourly rate',
-                            style: const TextStyle(
-                                fontSize: 11, color: Colors.black54),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            setModalState(() {
-                              otRateMode =
-                                  otRateMode == 'auto' ? 'manual' : 'auto';
-                              if (otRateMode == 'auto') recalcAutoOt();
-                            });
-                          },
-                          child: Text(
-                            otRateMode == 'auto'
-                                ? 'Override Manually'
-                                : 'Use Auto Rate',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: graceCtrl,
+                            enabled: false,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                              labelText: 'Monthly Grace (mins)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: openingAdvCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Opening Advance (₹)',
+                              labelText: 'Auto OT (₹/hr)',
                               border: OutlineInputBorder(),
                             ),
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    _graceOverrideField(
+                      graceCtrl: graceCtrl,
+                      isCustomGrace: isCustomGrace,
+                      onToggleOverride: () =>
+                          setModalState(() => isCustomGrace = !isCustomGrace),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: openingAdvCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Opening Advance (₹)',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
                   ],
                   SwitchListTile(
@@ -1278,6 +1285,22 @@ class _StaffScreenState extends State<StaffScreen> {
                                   }
                                   setModalState(() => saving = true);
 
+                                  final salary =
+                                      double.tryParse(salaryCtrl.text) ?? 0.0;
+                                  ShiftModel? matchedShift;
+                                  for (final s in shifts) {
+                                    if (s.shiftId == shiftId) matchedShift = s;
+                                  }
+                                  final autoOt = _computeAutoOtRate(
+                                    monthlySalary: salary,
+                                    shift: matchedShift ?? defaultShift,
+                                  );
+                                  final graceVal = isCustomGrace
+                                      ? (int.tryParse(graceCtrl.text) ??
+                                          widget.store
+                                              .defaultMonthlyGraceMinutes)
+                                      : 0;
+
                                   final newEmp = EmployeeModel(
                                     uid: '',
                                     storeId: widget.store.storeId,
@@ -1294,14 +1317,11 @@ class _StaffScreenState extends State<StaffScreen> {
                                     shiftId: shiftId,
                                     joinDate: _formatDate(joinDateObj),
                                     weeklyPaidOffDay: weeklyOff,
-                                    monthlyBaseSalary:
-                                        double.tryParse(salaryCtrl.text) ?? 0.0,
+                                    monthlyBaseSalary: salary,
                                     payrollTypeOverride: 'monthly',
-                                    otHourlyRate:
-                                        double.tryParse(otCtrl.text) ?? 0.0,
-                                    otRateMode: otRateMode,
-                                    monthlyGraceMinutes:
-                                        int.tryParse(graceCtrl.text) ?? 180,
+                                    otHourlyRate: autoOt,
+                                    otRateMode: 'auto',
+                                    monthlyGraceMinutes: graceVal,
                                   );
 
                                   final err =
@@ -1342,16 +1362,19 @@ class _StaffScreenState extends State<StaffScreen> {
   void _openEditStaffSheet(EmployeeModel emp, List<ShiftModel> shifts) {
     final nameCtrl = TextEditingController(text: emp.fullName);
     final mobileCtrl = TextEditingController(text: emp.mobileNumber);
-    final graceCtrl =
-        TextEditingController(text: emp.monthlyGraceMinutes.toString());
-    final otCtrl =
-        TextEditingController(text: emp.otHourlyRate.toStringAsFixed(1));
+    final salaryCtrl = TextEditingController(
+      text: emp.monthlyBaseSalary.toStringAsFixed(0),
+    );
+    final initialGrace = emp.monthlyGraceMinutes > 0
+        ? emp.monthlyGraceMinutes
+        : widget.store.defaultMonthlyGraceMinutes;
+    final graceCtrl = TextEditingController(text: initialGrace.toString());
 
     String role = emp.role;
     String status = emp.status == 'long_leave' ? 'on_hold' : emp.status;
     int weeklyOff = emp.weeklyPaidOffDay;
     bool isTestUser = emp.isTestAccount;
-    String otRateMode = emp.otRateMode;
+    bool isCustomGrace = emp.monthlyGraceMinutes > 0;
     DateTime joinDateObj = DateTime.tryParse(emp.joinDate) ?? DateTime.now();
     DateTime? dobObj =
         emp.dateOfBirth != null ? DateTime.tryParse(emp.dateOfBirth!) : null;
@@ -1364,17 +1387,13 @@ class _StaffScreenState extends State<StaffScreen> {
         : (shifts.isNotEmpty ? shifts.first.shiftId : 'default');
     bool saving = false;
 
-    void recalcAutoOt() {
-      if (otRateMode != 'auto') return;
+    double currentAutoOt() {
+      final sal = double.tryParse(salaryCtrl.text) ?? 0.0;
       ShiftModel? matchedShift;
       for (final s in shifts) {
         if (s.shiftId == shiftId) matchedShift = s;
       }
-      final rate = _computeAutoOtRate(
-        monthlySalary: emp.monthlyBaseSalary,
-        shift: matchedShift,
-      );
-      otCtrl.text = rate.toStringAsFixed(1);
+      return _computeAutoOtRate(monthlySalary: sal, shift: matchedShift);
     }
 
     showModalBottomSheet<void>(
@@ -1382,470 +1401,470 @@ class _StaffScreenState extends State<StaffScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Edit ${emp.fullName}',
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE6F4F1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
+        builder: (ctx, setModalState) {
+          final autoOt = currentAutoOt();
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      const Icon(Icons.alternate_email_rounded,
-                          size: 16, color: _teal),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Login Username: ${emp.username}  (Store: ${emp.storeCode})',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: _teal,
+                      Expanded(
+                        child: Text(
+                          'Edit ${emp.fullName}',
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold),
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(ctx).pop(),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Full Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: mobileCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Mobile Number',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: ctx,
-                            initialDate: joinDateObj,
-                            firstDate: DateTime(2015),
-                            lastDate:
-                                DateTime.now().add(const Duration(days: 60)),
-                          );
-                          if (picked != null) {
-                            setModalState(() => joinDateObj = picked);
-                          }
-                        },
-                        icon:
-                            const Icon(Icons.event_available_rounded, size: 17),
-                        label: Text(
-                            'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
-                      ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: ctx,
-                            initialDate: dobObj ?? DateTime(1998, 1, 1),
-                            firstDate: DateTime(1955),
-                            lastDate: DateTime.now(),
-                          );
-                          if (picked != null) {
-                            setModalState(() => dobObj = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.cake_outlined, size: 17),
-                        label: Text(
-                          dobObj == null
-                              ? 'DOB (Optional)'
-                              : 'DOB: ${_formatDate(dobObj!)}',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (_isAdmin && emp.uid != widget.currentUser.uid)
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: role,
-                          decoration: const InputDecoration(
-                            labelText: 'Role',
-                            border: OutlineInputBorder(),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.alternate_email_rounded,
+                            size: 16, color: _teal),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Login Username: ${emp.username}  (Store: ${emp.storeCode})',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _teal,
                           ),
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'employee', child: Text('Staff')),
-                            DropdownMenuItem(
-                                value: 'manager', child: Text('Manager')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => role = v);
-                          },
                         ),
-                      ),
-                    if (_isAdmin && emp.uid != widget.currentUser.uid)
-                      const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: status,
-                        decoration: const InputDecoration(
-                          labelText: 'Employment Status',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'active', child: Text('Active')),
-                          DropdownMenuItem(
-                              value: 'on_hold',
-                              child: Text('On Hold (Open-Ended)')),
-                          DropdownMenuItem(
-                              value: 'separated',
-                              child: Text('Relieved / Absconded')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setModalState(() => status = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (status == 'on_hold')
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'On Hold stops daily floor rows and paid-leave accruals without requiring a return date. Switch to Relieved / Absconded if they never return.',
-                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                      ],
                     ),
                   ),
-                if (status == 'separated') ...[
                   const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: lastWorkDateObj,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now().add(const Duration(days: 60)),
-                      );
-                      if (picked != null) {
-                        setModalState(() => lastWorkDateObj = picked);
-                      }
-                    },
-                    icon: const Icon(Icons.exit_to_app_rounded,
-                        size: 17, color: Colors.red),
-                    label: Text(
-                        'Last Working / Relieving Date: ${AttendanceService.formatDateWithDay(lastWorkDateObj)}'),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        value: weeklyOff,
-                        decoration: const InputDecoration(
-                          labelText: 'Weekly Paid Off',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: 7, child: Text('Sunday')),
-                          DropdownMenuItem(value: 1, child: Text('Monday')),
-                          DropdownMenuItem(value: 2, child: Text('Tuesday')),
-                          DropdownMenuItem(value: 3, child: Text('Wednesday')),
-                          DropdownMenuItem(value: 4, child: Text('Thursday')),
-                          DropdownMenuItem(value: 5, child: Text('Friday')),
-                          DropdownMenuItem(value: 6, child: Text('Saturday')),
-                          DropdownMenuItem(value: 0, child: Text('None')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setModalState(() => weeklyOff = v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: graceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Monthly Grace (mins)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (shifts.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    value: shiftId,
+                  TextField(
+                    controller: nameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Assigned Shift',
+                      labelText: 'Full Name',
                       border: OutlineInputBorder(),
                     ),
-                    items: shifts
-                        .map((s) => DropdownMenuItem(
-                              value: s.shiftId,
-                              child: Text('${s.name} (${s.formattedWindow})'),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() {
-                          shiftId = v;
-                          recalcAutoOt();
-                        });
-                      }
-                    },
                   ),
-                ],
-                if (_isAdmin) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: mobileCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Mobile Number',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: otCtrl,
-                          enabled: otRateMode == 'manual',
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: otRateMode == 'auto'
-                                ? 'Auto OT (₹/hr)'
-                                : 'Manual OT (₹/hr)',
-                            border: const OutlineInputBorder(),
-                          ),
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: joinDateObj,
+                              firstDate: DateTime(2015),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 60)),
+                            );
+                            if (picked != null) {
+                              setModalState(() => joinDateObj = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.event_available_rounded,
+                              size: 17),
+                          label: Text(
+                              'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () {
-                          setModalState(() {
-                            otRateMode =
-                                otRateMode == 'auto' ? 'manual' : 'auto';
-                            if (otRateMode == 'auto') recalcAutoOt();
-                          });
-                        },
-                        child: Text(
-                          otRateMode == 'auto'
-                              ? 'Override Manually'
-                              : 'Use Auto Rate',
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: dobObj ?? DateTime(1998, 1, 1),
+                              firstDate: DateTime(1955),
+                              lastDate: DateTime.now(),
+                            );
+                            if (picked != null) {
+                              setModalState(() => dobObj = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.cake_outlined, size: 17),
+                          label: Text(
+                            dobObj == null
+                                ? 'DOB (Optional)'
+                                : 'DOB: ${_formatDate(dobObj!)}',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      if (_isAdmin && emp.uid != widget.currentUser.uid)
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: role,
+                            decoration: const InputDecoration(
+                              labelText: 'Role',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'employee', child: Text('Staff')),
+                              DropdownMenuItem(
+                                  value: 'manager', child: Text('Manager')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setModalState(() => role = v);
+                            },
+                          ),
+                        ),
+                      if (_isAdmin && emp.uid != widget.currentUser.uid)
+                        const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: status,
+                          decoration: const InputDecoration(
+                            labelText: 'Employment Status',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'active', child: Text('Active')),
+                            DropdownMenuItem(
+                                value: 'on_hold',
+                                child: Text('On Hold (Open-Ended)')),
+                            DropdownMenuItem(
+                                value: 'separated',
+                                child: Text('Relieved / Absconded')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setModalState(() => status = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (status == 'on_hold')
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'On Hold stops daily floor rows and paid-leave accruals without requiring a return date. Switch to Relieved / Absconded if they never return.',
+                        style: TextStyle(fontSize: 11, color: Colors.black54),
+                      ),
+                    ),
+                  if (status == 'separated') ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: lastWorkDateObj,
+                          firstDate: DateTime(2020),
+                          lastDate:
+                              DateTime.now().add(const Duration(days: 60)),
+                        );
+                        if (picked != null) {
+                          setModalState(() => lastWorkDateObj = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.exit_to_app_rounded,
+                          size: 17, color: Colors.red),
+                      label: Text(
+                          'Last Working / Relieving Date: ${AttendanceService.formatDateWithDay(lastWorkDateObj)}'),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    value: weeklyOff,
+                    decoration: const InputDecoration(
+                      labelText: 'Weekly Paid Off',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 7, child: Text('Sunday')),
+                      DropdownMenuItem(value: 1, child: Text('Monday')),
+                      DropdownMenuItem(value: 2, child: Text('Tuesday')),
+                      DropdownMenuItem(value: 3, child: Text('Wednesday')),
+                      DropdownMenuItem(value: 4, child: Text('Thursday')),
+                      DropdownMenuItem(value: 5, child: Text('Friday')),
+                      DropdownMenuItem(value: 6, child: Text('Saturday')),
+                      DropdownMenuItem(value: 0, child: Text('None')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => weeklyOff = v);
+                    },
+                  ),
+                  if (shifts.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: shiftId,
+                      decoration: const InputDecoration(
+                        labelText: 'Assigned Shift',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: shifts
+                          .map((s) => DropdownMenuItem(
+                                value: s.shiftId,
+                                child: Text('${s.name} (${s.formattedWindow})'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => shiftId = v);
+                        }
+                      },
+                    ),
+                  ],
+                  if (_isAdmin) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: salaryCtrl,
+                            keyboardType: TextInputType.number,
+                            onChanged: (_) => setModalState(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Monthly Base (₹)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Auto OT (₹/hr)',
+                              border: OutlineInputBorder(),
+                            ),
+                            child: Text(
+                              '₹${autoOt.toStringAsFixed(1)}/hr',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: _teal,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _graceOverrideField(
+                      graceCtrl: graceCtrl,
+                      isCustomGrace: isCustomGrace,
+                      onToggleOverride: () =>
+                          setModalState(() => isCustomGrace = !isCustomGrace),
+                    ),
+                  ],
+                  if (_isAdmin && emp.uid != widget.currentUser.uid)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Test Account'),
+                      subtitle: const Text(
+                        'Flag as test user (excluded from real payroll & deletable)',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      value: isTestUser,
+                      onChanged: (v) => setModalState(() => isTestUser = v),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: _teal),
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  setModalState(() => saving = true);
+                                  final salary =
+                                      double.tryParse(salaryCtrl.text) ??
+                                          emp.monthlyBaseSalary;
+                                  final nextAutoOt = currentAutoOt();
+                                  final graceVal = isCustomGrace
+                                      ? (int.tryParse(graceCtrl.text) ??
+                                          widget.store
+                                              .defaultMonthlyGraceMinutes)
+                                      : 0;
+
+                                  final updated = EmployeeModel(
+                                    uid: emp.uid,
+                                    storeId: emp.storeId,
+                                    storeCode: emp.storeCode,
+                                    fullName: nameCtrl.text.trim().isEmpty
+                                        ? emp.fullName
+                                        : nameCtrl.text.trim(),
+                                    username: emp.username,
+                                    mobileNumber: mobileCtrl.text.trim(),
+                                    dateOfBirth: dobObj != null
+                                        ? _formatDate(dobObj!)
+                                        : null,
+                                    photoBase64: emp.photoBase64,
+                                    role: role,
+                                    isTestAccount: isTestUser,
+                                    shiftId: shiftId,
+                                    joinDate: _formatDate(joinDateObj),
+                                    weeklyPaidOffDay: weeklyOff,
+                                    monthlyBaseSalary: salary,
+                                    payrollTypeOverride: 'monthly',
+                                    payrollDivisorOverride:
+                                        emp.payrollDivisorOverride,
+                                    otHourlyRate: nextAutoOt,
+                                    otRateMode: 'auto',
+                                    extraPayDayMultiplier:
+                                        emp.extraPayDayMultiplier,
+                                    monthlyGraceMinutes: graceVal,
+                                    punchMode: emp.punchMode,
+                                    boundDeviceId: emp.boundDeviceId,
+                                    boundDeviceLabel: emp.boundDeviceLabel,
+                                    pendingDeviceId: emp.pendingDeviceId,
+                                    pendingDeviceLabel: emp.pendingDeviceLabel,
+                                    status: status,
+                                    leaveStartDate: null,
+                                    leaveEndDate: null,
+                                    lastWorkingDate: status == 'separated'
+                                        ? _formatDate(lastWorkDateObj)
+                                        : null,
+                                    compOffBalance: emp.compOffBalance,
+                                    customAuthSecret: emp.customAuthSecret,
+                                    salaryHistory: emp.salaryHistory,
+                                  );
+                                  await _storeService
+                                      .updateEmployeeProfile(updated);
+                                  if (!ctx.mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  _toast(
+                                      'Saved changes for ${updated.fullName}');
+                                },
+                          child: Text(saving ? 'Saving...' : 'Save Changes'),
                         ),
                       ),
                     ],
                   ),
                 ],
-                if (_isAdmin && emp.uid != widget.currentUser.uid)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Test Account'),
-                    subtitle: const Text(
-                      'Flag as test user (excluded from real payroll & deletable)',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    value: isTestUser,
-                    onChanged: (v) => setModalState(() => isTestUser = v),
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: _teal),
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                setModalState(() => saving = true);
-                                final updated = EmployeeModel(
-                                  uid: emp.uid,
-                                  storeId: emp.storeId,
-                                  storeCode: emp.storeCode,
-                                  fullName: nameCtrl.text.trim().isEmpty
-                                      ? emp.fullName
-                                      : nameCtrl.text.trim(),
-                                  username: emp.username,
-                                  mobileNumber: mobileCtrl.text.trim(),
-                                  dateOfBirth: dobObj != null
-                                      ? _formatDate(dobObj!)
-                                      : null,
-                                  photoBase64: emp.photoBase64,
-                                  role: role,
-                                  isTestAccount: isTestUser,
-                                  shiftId: shiftId,
-                                  joinDate: _formatDate(joinDateObj),
-                                  weeklyPaidOffDay: weeklyOff,
-                                  monthlyBaseSalary: emp.monthlyBaseSalary,
-                                  payrollTypeOverride: 'monthly',
-                                  payrollDivisorOverride:
-                                      emp.payrollDivisorOverride,
-                                  otHourlyRate:
-                                      double.tryParse(otCtrl.text) ??
-                                          emp.otHourlyRate,
-                                  otRateMode: otRateMode,
-                                  extraPayDayMultiplier:
-                                      emp.extraPayDayMultiplier,
-                                  monthlyGraceMinutes:
-                                      int.tryParse(graceCtrl.text) ??
-                                          emp.monthlyGraceMinutes,
-                                  punchMode: emp.punchMode,
-                                  boundDeviceId: emp.boundDeviceId,
-                                  boundDeviceLabel: emp.boundDeviceLabel,
-                                  pendingDeviceId: emp.pendingDeviceId,
-                                  pendingDeviceLabel: emp.pendingDeviceLabel,
-                                  status: status,
-                                  leaveStartDate: null,
-                                  leaveEndDate: null,
-                                  lastWorkingDate: status == 'separated'
-                                      ? _formatDate(lastWorkDateObj)
-                                      : null,
-                                  compOffBalance: emp.compOffBalance,
-                                  customAuthSecret: emp.customAuthSecret,
-                                  salaryHistory: emp.salaryHistory,
-                                );
-                                await _storeService
-                                    .updateEmployeeProfile(updated);
-                                if (!ctx.mounted) return;
-                                Navigator.of(ctx).pop();
-                                _toast('Saved changes for ${updated.fullName}');
-                              },
-                        child: Text(saving ? 'Saving...' : 'Save Changes'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 
-  void _openSalaryRevisionDialog(EmployeeModel emp) {
+  void _openSalaryRevisionDialog(EmployeeModel emp, ShiftModel? shift) {
     final salaryCtrl =
         TextEditingController(text: emp.monthlyBaseSalary.toStringAsFixed(0));
-    final otCtrl =
-        TextEditingController(text: emp.otHourlyRate.toStringAsFixed(1));
     final dateCtrl = TextEditingController(text: _formatDate(DateTime.now()));
     final remarksCtrl = TextEditingController();
 
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Salary Increment — ${emp.fullName}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: dateCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Effective Date (YYYY-MM-DD)',
-                  border: OutlineInputBorder(),
-                ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final sal = double.tryParse(salaryCtrl.text) ?? emp.monthlyBaseSalary;
+          final autoOt = _computeAutoOtRate(monthlySalary: sal, shift: shift);
+
+          return AlertDialog(
+            title: Text('Salary Increment — ${emp.fullName}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: dateCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Effective Date (YYYY-MM-DD)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: salaryCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'New Monthly Base Salary (₹)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Auto OT Hourly Rate (₹/hr)',
+                      border: OutlineInputBorder(),
+                    ),
+                    child: Text(
+                      '₹${autoOt.toStringAsFixed(1)}/hr',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _teal,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: remarksCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Remarks (e.g. Annual Appraisal)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: salaryCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (val) {
-                  if (emp.otRateMode == 'auto') {
-                    final sal = double.tryParse(val) ?? 0.0;
-                    final rate =
-                        _computeAutoOtRate(monthlySalary: sal, shift: null);
-                    otCtrl.text = rate.toStringAsFixed(1);
-                  }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final rev = SalaryRevision(
+                    effectiveDate: dateCtrl.text.trim(),
+                    monthlyBaseSalary: sal,
+                    otHourlyRate: autoOt,
+                    remarks: remarksCtrl.text.trim(),
+                  );
+                  await _storeService.addSalaryRevision(emp: emp, revision: rev);
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                  _toast('Salary revision recorded for ${emp.fullName}');
                 },
-                decoration: const InputDecoration(
-                  labelText: 'New Monthly Base Salary (₹)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: otCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'New OT Hourly Rate (₹/hr)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: remarksCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Remarks (e.g. Annual Appraisal)',
-                  border: OutlineInputBorder(),
-                ),
+                child: const Text('Save Increment'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final rev = SalaryRevision(
-                effectiveDate: dateCtrl.text.trim(),
-                monthlyBaseSalary:
-                    double.tryParse(salaryCtrl.text) ?? emp.monthlyBaseSalary,
-                otHourlyRate: double.tryParse(otCtrl.text) ?? emp.otHourlyRate,
-                remarks: remarksCtrl.text.trim(),
-              );
-              await _storeService.addSalaryRevision(emp: emp, revision: rev);
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).pop();
-              _toast('Salary revision recorded for ${emp.fullName}');
-            },
-            child: const Text('Save Increment'),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
