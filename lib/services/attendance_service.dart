@@ -341,13 +341,6 @@ class AttendanceService {
     return extra;
   }
 
-  double _shiftTotalHours(ShiftModel shift) {
-    final startMins = shift.startHour * 60 + shift.startMinute;
-    int endMins = shift.endHour * 60 + shift.endMinute;
-    if (endMins <= startMins) endMins += 24 * 60;
-    return (endMins - startMins) / 60.0;
-  }
-
   String _computeDayStatus(
     double workedHours,
     ShiftModel shift,
@@ -357,9 +350,9 @@ class AttendanceService {
         (dayOverride.type == 'custom_hours' || dayOverride.type == 'holiday')) {
       return 'present';
     }
-    final shiftHrs = _shiftTotalHours(shift);
-    if (workedHours < (shiftHrs * 0.5)) return 'half_day';
-    return 'present';
+    if (workedHours >= shift.minFullDayHours) return 'present';
+    if (workedHours >= shift.minHalfDayHours) return 'half_day';
+    return 'absent';
   }
 
   Future<PunchActionResult> toggleBreak({
@@ -431,7 +424,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
 
@@ -539,7 +532,7 @@ class AttendanceService {
         return PunchActionResult(
           success: false,
           message:
-              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
+              'Outside store geofence (${distance.toStringAsFixed(0)}m away; max ${store.geofenceRadiusMeters.toStringAsFixed(0)}m allowed).',
         );
       }
       lat = pos.latitude;
