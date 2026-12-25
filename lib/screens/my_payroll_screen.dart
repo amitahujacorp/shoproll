@@ -182,14 +182,21 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                         final isPoolUnlocked = attendedEquivalent >= minDays;
                         final daysRemaining =
                             (minDays - attendedEquivalent).clamp(0.0, 31.0);
-                        final graceUsed = myAtt.fold<int>(
+
+                        final lateMinsTotal = myAtt.fold<int>(
                           0,
-                          (sum, a) =>
-                              sum +
-                              a.lateMinutes +
-                              a.earlyLeaveMinutes +
-                              a.breakMinutes,
+                          (sum, a) => sum + a.lateMinutes,
                         );
+                        final earlyMinsTotal = myAtt.fold<int>(
+                          0,
+                          (sum, a) => sum + a.earlyLeaveMinutes,
+                        );
+                        final breakMinsTotal = myAtt.fold<int>(
+                          0,
+                          (sum, a) => sum + a.breakMinutes,
+                        );
+                        final graceUsed =
+                            lateMinsTotal + earlyMinsTotal + breakMinsTotal;
                         final graceLimit = slip.graceMinutesAllowed;
                         final graceLeft =
                             (graceLimit - graceUsed).clamp(0, graceLimit);
@@ -328,6 +335,16 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                               const Color(0xFFFEE2E2),
                                             ),
                                             _countPill(
+                                              'Late Arrivals: ${lateMinsTotal}m',
+                                              const Color(0xFFB45309),
+                                              const Color(0xFFFEF3C7),
+                                            ),
+                                            _countPill(
+                                              'Early Departures: ${earlyMinsTotal}m',
+                                              const Color(0xFFB91C1C),
+                                              const Color(0xFFFEE2E2),
+                                            ),
+                                            _countPill(
                                               'Extra Hrs: ${extraHours.toStringAsFixed(1)}h',
                                               _navy,
                                               const Color(0xFFE8EEF5),
@@ -400,7 +417,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                               ),
                                               const SizedBox(height: 6),
                                               Text(
-                                                'Progress: ${attendedEquivalent % 1 == 0 ? attendedEquivalent.toInt() : attendedEquivalent.toStringAsFixed(1)} / $minDays days (Half day = 0.5) • Grace Used: ${graceUsed}m',
+                                                'Progress: ${attendedEquivalent % 1 == 0 ? attendedEquivalent.toInt() : attendedEquivalent.toStringAsFixed(1)} / $minDays days (Half day = 0.5) • Grace Used: ${graceUsed}m (Late ${lateMinsTotal}m + Early ${earlyMinsTotal}m + Break ${breakMinsTotal}m)',
                                                 style: const TextStyle(
                                                   fontSize: 11.5,
                                                   color: Color(0xFF78350F),
