@@ -24,6 +24,10 @@ class StaffScreen extends StatefulWidget {
 }
 
 class _StaffScreenState extends State<StaffScreen> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
   final StoreService _storeService = StoreService();
   final AuthService _authService = AuthService();
   final ImagePicker _picker = ImagePicker();
@@ -41,7 +45,7 @@ class _StaffScreenState extends State<StaffScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade700 : const Color(0xFF0B5E58),
+        backgroundColor: isError ? Colors.red.shade700 : _teal,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -155,7 +159,7 @@ class _StaffScreenState extends State<StaffScreen> {
         children: [
           CircleAvatar(
             radius: 24,
-            backgroundColor: roleColor.withValues(alpha: 0.12),
+            backgroundColor: roleColor.withValues(alpha: 0.14),
             backgroundImage: bytes != null ? MemoryImage(bytes) : null,
             child: bytes == null
                 ? Text(
@@ -177,7 +181,7 @@ class _StaffScreenState extends State<StaffScreen> {
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0B5E58),
+                  color: _teal,
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
@@ -241,12 +245,16 @@ class _StaffScreenState extends State<StaffScreen> {
                 .where((e) =>
                     e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
                 .toList();
+            final activeCount =
+                allStaff.where((e) => e.status == 'active').length;
             final filtered = _applyFilters(allStaff);
 
             return Scaffold(
               backgroundColor: Colors.transparent,
               floatingActionButton: _canManageStaff
                   ? FloatingActionButton.extended(
+                      backgroundColor: _teal,
+                      foregroundColor: Colors.white,
                       onPressed: () => _openAddStaffSheet(shifts),
                       icon: const Icon(Icons.person_add_alt_1_rounded),
                       label: const Text('Add Staff'),
@@ -255,7 +263,10 @@ class _StaffScreenState extends State<StaffScreen> {
               body: Column(
                 children: [
                   _buildSearchAndFilterBar(
-                      allStaff.length, pendingDevices.length),
+                    allStaff.length,
+                    activeCount,
+                    pendingDevices.length,
+                  ),
                   if (pendingDevices.isNotEmpty && _canManageStaff)
                     _buildPendingDevicesBanner(pendingDevices),
                   Expanded(
@@ -287,49 +298,123 @@ class _StaffScreenState extends State<StaffScreen> {
     );
   }
 
-  Widget _buildSearchAndFilterBar(int totalCount, int pendingCount) {
+  Widget _buildSearchAndFilterBar(
+    int totalCount,
+    int activeCount,
+    int pendingCount,
+  ) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDCE5E2)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _surfaceBorder),
+        boxShadow: [
+          BoxShadow(
+            color: _teal.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         children: [
-          TextField(
-            onChanged: (val) => setState(() => _searchQuery = val.trim()),
-            decoration: InputDecoration(
-              hintText:
-                  'Search $totalCount team members by name, username, or phone...',
-              prefixIcon: const Icon(Icons.search_rounded, size: 20),
-              isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [_teal, _navy],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
             ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _chip('All ($totalCount)', 'all'),
-                const SizedBox(width: 6),
-                _chip(
-                  pendingCount > 0
-                      ? 'Pending Phone ($pendingCount)'
-                      : 'Pending Phone',
-                  'pending_device',
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Team & Shift Roster',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'Monthly Fixed Salary • Device Binding',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 6),
-                _chip('Active', 'active'),
-                const SizedBox(width: 6),
-                _chip('Admin & Managers', 'managers'),
-                const SizedBox(width: 6),
-                _chip('On Hold / Relieved', 'inactive'),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '$activeCount / $totalCount Active',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              children: [
+                TextField(
+                  onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                  decoration: InputDecoration(
+                    hintText:
+                        'Search $totalCount team members by name, username, or phone...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFF6FAF9),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: _surfaceBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: _surfaceBorder),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _chip('All ($totalCount)', 'all'),
+                      const SizedBox(width: 6),
+                      _chip(
+                        pendingCount > 0
+                            ? 'Pending Phone ($pendingCount)'
+                            : 'Pending Phone',
+                        'pending_device',
+                      ),
+                      const SizedBox(width: 6),
+                      _chip('Active', 'active'),
+                      const SizedBox(width: 6),
+                      _chip('Admin & Managers', 'managers'),
+                      const SizedBox(width: 6),
+                      _chip('On Hold / Relieved', 'inactive'),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -343,6 +428,7 @@ class _StaffScreenState extends State<StaffScreen> {
     return ChoiceChip(
       label: Text(label, style: const TextStyle(fontSize: 12)),
       selected: selected,
+      selectedColor: const Color(0xFFD6ECE8),
       onSelected: (_) => setState(() => _filterChip = value),
       visualDensity: VisualDensity.compact,
     );
@@ -355,7 +441,7 @@ class _StaffScreenState extends State<StaffScreen> {
       decoration: BoxDecoration(
         color: Colors.orange.shade50,
         border: Border.all(color: Colors.orange.shade300),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -400,6 +486,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       _toast('Approved & bound phone for ${emp.fullName}');
                     },
                     style: FilledButton.styleFrom(
+                      backgroundColor: _teal,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     child: const Text('Approve'),
@@ -422,26 +509,31 @@ class _StaffScreenState extends State<StaffScreen> {
     final hasPendingDevice =
         emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
 
-    Color roleColor = const Color(0xFF0B5E58);
-    if (emp.role == 'admin') roleColor = const Color(0xFF1E3A5F);
-    if (emp.role == 'manager') roleColor = Colors.deepPurple;
+    Color roleColor = _teal;
+    if (emp.role == 'admin') roleColor = _navy;
+    if (emp.role == 'manager') roleColor = const Color(0xFF6D28D9);
 
     String statusLabel = emp.status.toUpperCase();
-    if (emp.status == 'separated') statusLabel = 'RELIEVED';
-    if (emp.status == 'long_leave' || emp.status == 'on_hold') {
+    Color accentColor = roleColor;
+    if (emp.status == 'separated') {
+      statusLabel = 'RELIEVED';
+      accentColor = const Color(0xFFB91C1C);
+    } else if (emp.status == 'long_leave' || emp.status == 'on_hold') {
       statusLabel = 'ON HOLD';
+      accentColor = const Color(0xFFB45309);
     }
 
-    final payModeLabel = emp.payrollTypeOverride == 'hourly'
-        ? 'HOURLY'
-        : (emp.payrollTypeOverride == 'monthly' ? 'MONTHLY' : 'STORE DEFAULT');
-
-    return Card(
-      elevation: 0,
+    return Container(
       margin: const EdgeInsets.symmetric(vertical: 5),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFDCE5E2)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border(
+          left: BorderSide(color: accentColor, width: 4),
+          top: const BorderSide(color: _surfaceBorder),
+          right: const BorderSide(color: _surfaceBorder),
+          bottom: const BorderSide(color: _surfaceBorder),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -470,9 +562,9 @@ class _StaffScreenState extends State<StaffScreen> {
                           ),
                           _badge(emp.role.toUpperCase(), roleColor),
                           if (emp.isTestAccount)
-                            _badge('TEST', Colors.amber.shade900),
+                            _badge('TEST', const Color(0xFFB45309)),
                           if (emp.status != 'active')
-                            _badge(statusLabel, Colors.red.shade700),
+                            _badge(statusLabel, const Color(0xFFB91C1C)),
                         ],
                       ),
                       const SizedBox(height: 3),
@@ -515,7 +607,7 @@ class _StaffScreenState extends State<StaffScreen> {
                         value: 'edit',
                         child: ListTile(
                           leading: Icon(Icons.edit_outlined),
-                          title: Text('Edit Profile, Pay Mode & Status'),
+                          title: Text('Edit Profile, Shift & Status'),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                         ),
@@ -524,8 +616,7 @@ class _StaffScreenState extends State<StaffScreen> {
                         const PopupMenuItem(
                           value: 'reset_pin',
                           child: ListTile(
-                            leading: Icon(Icons.password_rounded,
-                                color: Color(0xFF1E3A5F)),
+                            leading: Icon(Icons.password_rounded, color: _navy),
                             title: Text('Reset Login PIN'),
                             dense: true,
                             contentPadding: EdgeInsets.zero,
@@ -590,20 +681,20 @@ class _StaffScreenState extends State<StaffScreen> {
                   _infoPill(
                     Icons.exit_to_app_rounded,
                     'Relieved: ${AttendanceService.formatDateKeyWithDay(emp.lastWorkingDate!)}',
-                    color: Colors.red.shade700,
+                    color: const Color(0xFFB91C1C),
                   ),
                 if (emp.status == 'long_leave' || emp.status == 'on_hold')
                   _infoPill(
                     Icons.pause_circle_outline_rounded,
                     'Open-Ended Hold (No fixed return date)',
-                    color: Colors.deepOrange.shade700,
+                    color: const Color(0xFFB45309),
                   ),
                 if (emp.dateOfBirth != null && emp.dateOfBirth!.isNotEmpty)
                   _infoPill(Icons.cake_outlined, 'DOB: ${emp.dateOfBirth}'),
                 if (_isAdmin)
                   _infoPill(
                     Icons.payments_outlined,
-                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo ($payModeLabel) • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr',
+                    '₹${emp.monthlyBaseSalary.toStringAsFixed(0)}/mo (MONTHLY) • OT ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr',
                   ),
                 _infoPill(
                   hasBoundDevice
@@ -621,7 +712,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   color: hasBoundDevice || emp.role == 'admin'
                       ? const Color(0xFF15803D)
                       : (hasPendingDevice
-                          ? Colors.orange.shade800
+                          ? const Color(0xFFB45309)
                           : Colors.black54),
                 ),
               ],
@@ -820,7 +911,6 @@ class _StaffScreenState extends State<StaffScreen> {
     final openingAdvCtrl = TextEditingController(text: '0');
 
     String role = 'employee';
-    String payMode = 'store_default';
     String shiftId = defaultShift?.shiftId ?? 'default';
     int weeklyOff = widget.store.defaultWeeklyPaidOffDay;
     DateTime joinDateObj = DateTime.now();
@@ -1050,29 +1140,21 @@ class _StaffScreenState extends State<StaffScreen> {
                   ],
                   if (_isAdmin) ...[
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: payMode,
-                      decoration: const InputDecoration(
-                        labelText: 'Salary Type',
-                        border: OutlineInputBorder(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE6F4F1),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'store_default',
-                          child: Text('Store Default'),
+                      child: const Text(
+                        'Pay Scheme: Monthly Fixed Salary (Unified Engine)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _teal,
                         ),
-                        DropdownMenuItem(
-                          value: 'monthly',
-                          child: Text('Monthly Fixed Salary'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'hourly',
-                          child: Text('Hourly Salary (Net Hours)'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setModalState(() => payMode = v);
-                      },
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -1182,6 +1264,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       Expanded(
                         flex: 2,
                         child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: _teal),
                           onPressed: saving
                               ? null
                               : () async {
@@ -1213,10 +1296,7 @@ class _StaffScreenState extends State<StaffScreen> {
                                     weeklyPaidOffDay: weeklyOff,
                                     monthlyBaseSalary:
                                         double.tryParse(salaryCtrl.text) ?? 0.0,
-                                    payrollTypeOverride:
-                                        payMode == 'store_default'
-                                            ? null
-                                            : payMode,
+                                    payrollTypeOverride: 'monthly',
                                     otHourlyRate:
                                         double.tryParse(otCtrl.text) ?? 0.0,
                                     otRateMode: otRateMode,
@@ -1269,10 +1349,6 @@ class _StaffScreenState extends State<StaffScreen> {
 
     String role = emp.role;
     String status = emp.status == 'long_leave' ? 'on_hold' : emp.status;
-    String payMode = (emp.payrollTypeOverride == 'hourly' ||
-            emp.payrollTypeOverride == 'monthly')
-        ? emp.payrollTypeOverride!
-        : 'store_default';
     int weeklyOff = emp.weeklyPaidOffDay;
     bool isTestUser = emp.isTestAccount;
     String otRateMode = emp.otRateMode;
@@ -1344,14 +1420,14 @@ class _StaffScreenState extends State<StaffScreen> {
                   child: Row(
                     children: [
                       const Icon(Icons.alternate_email_rounded,
-                          size: 16, color: Color(0xFF0B5E58)),
+                          size: 16, color: _teal),
                       const SizedBox(width: 6),
                       Text(
                         'Login Username: ${emp.username}  (Store: ${emp.storeCode})',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF0B5E58),
+                          color: _teal,
                         ),
                       ),
                     ],
@@ -1498,33 +1574,6 @@ class _StaffScreenState extends State<StaffScreen> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                if (_isAdmin) ...[
-                  DropdownButtonFormField<String>(
-                    value: payMode,
-                    decoration: const InputDecoration(
-                      labelText: 'Salary Type',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'store_default',
-                        child: Text('Store Default'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'monthly',
-                        child: Text('Monthly Fixed Salary'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'hourly',
-                        child: Text('Hourly Salary (Net Hours)'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => payMode = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                ],
                 Row(
                   children: [
                     Expanded(
@@ -1645,6 +1694,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     Expanded(
                       flex: 2,
                       child: FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: _teal),
                         onPressed: saving
                             ? null
                             : () async {
@@ -1668,9 +1718,7 @@ class _StaffScreenState extends State<StaffScreen> {
                                   joinDate: _formatDate(joinDateObj),
                                   weeklyPaidOffDay: weeklyOff,
                                   monthlyBaseSalary: emp.monthlyBaseSalary,
-                                  payrollTypeOverride: payMode == 'store_default'
-                                      ? null
-                                      : payMode,
+                                  payrollTypeOverride: 'monthly',
                                   payrollDivisorOverride:
                                       emp.payrollDivisorOverride,
                                   otHourlyRate:
