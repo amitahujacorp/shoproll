@@ -108,6 +108,22 @@ class _PayrollScreenState extends State<PayrollScreen> {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
+  String _buildWhatsAppSummary({
+    required MonthlyPayslipSummary slip,
+    required String monthKey,
+  }) {
+    final dedTotal = slip.deductionTotal + slip.shortfallPenalty;
+    return [
+      '${widget.store.storeName} - Payslip ($monthKey)',
+      'Staff: ${slip.employeeName} (@${slip.username})',
+      'Attendance: P ${slip.presentDays} | H ${slip.halfDays} | Off ${slip.paidOffDays} | Ab ${slip.absentDays}',
+      'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h | OT: ${slip.totalOvertimeMinutes}m',
+      'Base: Rs ${slip.earnedBasePay.toStringAsFixed(0)} | OT+Off: Rs ${(slip.overtimePay + slip.weeklyOffExtraPay).toStringAsFixed(0)}',
+      'Adv: Rs ${slip.advanceTotal.toStringAsFixed(0)} | Ded: Rs ${dedTotal.toStringAsFixed(0)}',
+      'Net Payable: Rs ${slip.netPayable.toStringAsFixed(0)}',
+    ].join('\n');
+  }
+
   void _openAddTransactionDialog({
     required String monthKey,
     required List<EmployeeModel> employees,
@@ -462,6 +478,21 @@ class _PayrollScreenState extends State<PayrollScreen> {
                     ),
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
                     label: const Text('PDF Slip'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final text = _buildWhatsAppSummary(
+                        slip: slip,
+                        monthKey: monthKey,
+                      );
+                      await Clipboard.setData(ClipboardData(text: text));
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      _toast(
+                          'Copied WhatsApp summary for ${emp.fullName}.');
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('WhatsApp'),
                   ),
                 ],
               ),
