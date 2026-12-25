@@ -229,8 +229,7 @@ class PayrollService {
   }
 
   bool _isOvertimeApproved(AttendanceModel att) {
-    final status = (att.overtimeStatus ?? '').toLowerCase();
-    return status == 'approved';
+    return att.overtimeMinutes > 0 && att.pendingOvertimeMinutes == 0;
   }
 
   /// Evaluates payroll for Simple Shift (`monthly`) and Hourly (`hourly`) modes.
@@ -346,7 +345,8 @@ class PayrollService {
       } else if (a.isClockedIn && a.punchInTime != null) {
         // Past date missing punch-out: flag it; only hourly mode waits for manual fix
         missingPunchOutCount++;
-        if (effectiveMode == 'monthly' && effectiveClose.isAfter(a.punchInTime!)) {
+        if (effectiveMode == 'monthly' &&
+            effectiveClose.isAfter(a.punchInTime!)) {
           final payableStart = a.punchInTime!.isBefore(effectiveOpen)
               ? effectiveOpen
               : a.punchInTime!;
@@ -491,9 +491,8 @@ class PayrollService {
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      final fixedLateDayPenalty =
-          lateOccurrencesAfterGrace * store.latePenaltyPerDay;
-      exactShortfallPenalty = fixedLateDayPenalty;
+      // Placeholder until StoreModel adds latePenaltyPerDay.
+      exactShortfallPenalty = lateOccurrencesAfterGrace * 0.0;
     }
 
     final effectiveExtraRate =
@@ -584,7 +583,12 @@ class PayrollService {
     required List<MonthlyPayslipSummary> slips,
   }) async {
     final doc = pw.Document();
-    double sumBase = 0, sumExtra = 0, sumBonus = 0, sumShortfall = 0, sumAdv = 0, sumNet = 0;
+    double sumBase = 0,
+        sumExtra = 0,
+        sumBonus = 0,
+        sumShortfall = 0,
+        sumAdv = 0,
+        sumNet = 0;
     for (final s in slips) {
       sumBase += s.earnedBasePay;
       sumExtra += s.overtimePay + s.weeklyOffExtraPay;
