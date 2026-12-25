@@ -10,7 +10,7 @@ import '../models/store_model.dart';
 import 'attendance_service.dart';
 import 'web_download.dart';
 
-typedef DayOverrideMap = Map<String, ShopDayOverrideModel>;
+typedef DayOverrideMap = Map<String, Map<String, dynamic>>;
 typedef LockedSlipMap = Map<String, MonthlyPayslipSummary>;
 
 class PayrollService {
@@ -72,9 +72,9 @@ class PayrollService {
         .where('monthKey', isEqualTo: monthKey)
         .snapshots(includeMetadataChanges: true)
         .map((snap) {
-      final map = <String, ShopDayOverrideModel>{};
+      final map = <String, Map<String, dynamic>>{};
       for (final d in snap.docs) {
-        map[d.id] = ShopDayOverrideModel.fromMap(d.id, d.data());
+        map[d.id] = d.data();
       }
       return map;
     });
@@ -232,9 +232,6 @@ class PayrollService {
     return att.overtimeMinutes > 0 && att.pendingOvertimeMinutes == 0;
   }
 
-  /// Evaluates payroll for Simple Shift (`monthly`) and Hourly (`hourly`) modes.
-  /// Today's shift settles only after punch-out AND shop close time.
-  /// Unapproved overtime is never included in payroll.
   MonthlyPayslipSummary calculateEmployeePayroll({
     required StoreModel store,
     required EmployeeModel emp,
@@ -291,6 +288,15 @@ class PayrollService {
           dayDate.weekday == emp.weeklyPaidOffDay;
 
       final override = dayOverrides[a.date];
+      final ovType = override?['type']?.toString();
+      final hasLateOpen = override?['hasLateOpen'] == true;
+      final openHour = (override?['actualOpenHour'] as num?)?.toInt();
+      final openMinute = (override?['actualOpenMinute'] as num?)?.toInt() ?? 0;
+      final hasCustomClose = override?['hasCustomClose'] == true;
+      final closeHour = (override?['actualCloseHour'] as num?)?.toInt();
+      final closeMinute =
+          (override?['actualCloseMinute'] as num?)?.toInt() ?? 0;
+
       final shiftStart = DateTime(
         dayDate.year,
         dayDate.month,
@@ -303,28 +309,23 @@ class PayrollService {
         shift?.endHour ?? 21,
         shift?.endMinute ?? 0,
       );
-      final effectiveOpen = (override != null &&
-              override.hasLateOpen &&
-              override.actualOpenHour != null)
+      final effectiveOpen = (hasLateOpen && openHour != null)
           ? DateTime(
               dayDate.year,
               dayDate.month,
               dayDate.day,
-              override.actualOpenHour!,
-              override.actualOpenMinute ?? 0,
+              openHour,
+              openMinute,
             )
           : shiftStart;
-      final effectiveClose = (override != null &&
-              override.hasCustomClose &&
-              override.actualCloseHour != null)
+      final effectiveClose = (hasCustomClose && closeHour != null)
           ? _normalizeEnd(
               DateTime(dayDate.year, dayDate.month, dayDate.day),
-              override.actualCloseHour!,
-              override.actualCloseMinute ?? 0,
+              closeHour,
+              closeMinute,
             )
           : shiftEnd;
 
-      // No live mid-day ticking: today's shift settles only after punch-out & close
       if (a.date == todayStr &&
           (a.isClockedIn || now.isBefore(effectiveClose))) {
         continue;
@@ -343,7 +344,6 @@ class PayrollService {
             a.breakMinutes;
         dayNetHours = rawMins.clamp(0, 1440) / 60.0;
       } else if (a.isClockedIn && a.punchInTime != null) {
-        // Past date missing punch-out: flag it; only hourly mode waits for manual fix
         missingPunchOutCount++;
         if (effectiveMode == 'monthly' &&
             effectiveClose.isAfter(a.punchInTime!)) {
@@ -360,21 +360,23 @@ class PayrollService {
       }
 
       if (override != null && shift != null) {
-        if (override.type == 'holiday') {
+        if (ovType == 'holiday') {
           shopOverrideCreditHours += standardShiftHours;
           creditedOffDates.add(a.date);
         } else {
           if (shiftEnd.isAfter(effectiveClose)) {
             final outTime = a.punchOutTime ?? effectiveClose;
             if (!outTime.isBefore(
-                effectiveClose.subtract(const Duration(minutes: 15)))) {
+              effectiveClose.subtract(const Duration(minutes: 15)),
+            )) {
               shopOverrideCreditHours +=
                   shiftEnd.difference(effectiveClose).inMinutes / 60.0;
             }
           }
           if (effectiveOpen.isAfter(shiftStart) && a.punchInTime != null) {
-            if (!a.punchInTime!.isAfter(effectiveOpen
-                .add(Duration(minutes: shift.dailyGraceMinutes)))) {
+            if (!a.punchInTime!.isAfter(
+              effectiveOpen.add(Duration(minutes: shift.dailyGraceMinutes)),
+            )) {
               shopOverrideCreditHours +=
                   effectiveOpen.difference(shiftStart).inMinutes / 60.0;
             }
@@ -456,7 +458,7 @@ class PayrollService {
       final isWeeklyOff = emp.weeklyPaidOffDay >= 1 &&
           emp.weeklyPaidOffDay <= 7 &&
           dt.weekday == emp.weeklyPaidOffDay;
-      final isHoliday = dayOverrides[dateStr]?.type == 'holiday';
+      final isHoliday = dayOverrides[dateStr]?['type']?.toString() == 'holiday';
 
       if (isWeeklyOff) {
         final existing = empAtt.where((a) => a.date == dateStr).toList();
@@ -491,7 +493,6 @@ class PayrollService {
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      // Placeholder until StoreModel defines latePenaltyPerDay.
       exactShortfallPenalty = lateOccurrencesAfterGrace * 0.0;
     }
 
@@ -555,11 +556,14 @@ class PayrollService {
       absentDays: absentDays,
       payableDays: payableDays,
       totalNetWorkedHours: double.parse(
-          (regularWorkedHours + weeklyOffExtraHours).toStringAsFixed(1)),
-      shopOverrideCreditedHours:
-          double.parse(shopOverrideCreditHours.toStringAsFixed(1)),
-      weeklyOffExtraHours:
-          double.parse(weeklyOffExtraHours.toStringAsFixed(1)),
+        (regularWorkedHours + weeklyOffExtraHours).toStringAsFixed(1),
+      ),
+      shopOverrideCreditedHours: double.parse(
+        shopOverrideCreditHours.toStringAsFixed(1),
+      ),
+      weeklyOffExtraHours: double.parse(
+        weeklyOffExtraHours.toStringAsFixed(1),
+      ),
       missingPunchOutCount: missingPunchOutCount,
       totalLateMinutes: totalLateMins,
       totalEarlyLeaveMinutes: totalEarlyMins,
@@ -695,10 +699,14 @@ class PayrollService {
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text('Generated by ShopRoll • ${store.storeName}',
-                    style: const pw.TextStyle(fontSize: 9)),
-                pw.Text('Authorized Signatory',
-                    style: const pw.TextStyle(fontSize: 9)),
+                pw.Text(
+                  'Generated by ShopRoll • ${store.storeName}',
+                  style: const pw.TextStyle(fontSize: 9),
+                ),
+                pw.Text(
+                  'Authorized Signatory',
+                  style: const pw.TextStyle(fontSize: 9),
+                ),
               ],
             ),
           ],
@@ -815,11 +823,14 @@ class PayrollService {
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text('Employee: ${slip.employeeName}',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       pw.Text(
-                          'Role: ${slip.role.toUpperCase()} (@${slip.username})',
-                          style: const pw.TextStyle(fontSize: 10)),
+                        'Employee: ${slip.employeeName}',
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                      ),
+                      pw.Text(
+                        'Role: ${slip.role.toUpperCase()} (@${slip.username})',
+                        style: const pw.TextStyle(fontSize: 10),
+                      ),
                     ],
                   ),
                   pw.Column(
@@ -884,7 +895,7 @@ class PayrollService {
                 'Earnings',
                 'Amount (Rs.)',
                 'Deductions',
-                'Amount (Rs.)'
+                'Amount (Rs.)',
               ],
               data: [
                 [
@@ -972,10 +983,14 @@ class PayrollService {
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text('Authorized Signatory (${store.storeName})',
-                    style: const pw.TextStyle(fontSize: 10)),
-                pw.Text('Employee Signature',
-                    style: const pw.TextStyle(fontSize: 10)),
+                pw.Text(
+                  'Authorized Signatory (${store.storeName})',
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
+                pw.Text(
+                  'Employee Signature',
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
               ],
             ),
           ],
