@@ -460,6 +460,24 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 child: ListView(
                   controller: scrollCtrl,
                   children: [
+                    if (slip.shortfallPenalty > 0)
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFECACA)),
+                        ),
+                        child: Text(
+                          'Lock-Time Grace Penalty: -₹${slip.shortfallPenalty.toStringAsFixed(0)} (${slip.chargeableShortfallMinutes}m excess above ${slip.graceMinutesAllowed}m pool)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFB91C1C),
+                          ),
+                        ),
+                      ),
                     const Text(
                       'Advances, Bonuses & Adjustments',
                       style: TextStyle(
@@ -753,6 +771,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                     allAttendance: allAtt,
                                     allTransactions: allTx,
                                     dayOverrides: overrides,
+                                    isMonthLocked: isMonthLocked,
                                   ),
                                 );
                               }
@@ -1227,7 +1246,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                   children: [
                                                     Expanded(
                                                       child: Text(
-                                                        'Base ₹${slip.earnedBasePay.toStringAsFixed(0)} • Adv ₹${slip.advanceTotal.toStringAsFixed(0)} • Ded ₹${slip.deductionTotal.toStringAsFixed(0)}',
+                                                        'Base ₹${slip.earnedBasePay.toStringAsFixed(0)} • Adv ₹${slip.advanceTotal.toStringAsFixed(0)} • Ded ₹${(slip.deductionTotal + slip.shortfallPenalty).toStringAsFixed(0)}',
                                                         style: const TextStyle(
                                                           fontSize: 12,
                                                           color: Colors.black54,
