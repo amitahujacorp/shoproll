@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function callerDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function callerExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function callerRole() {
+      return callerExists() ? callerDoc().data.role : '';
+    }
+
+    function callerStoreId() {
+      return callerExists() ? callerDoc().data.storeId : '';
+    }
+
+    function isStoreAdmin(storeId) {
+      return callerRole() == 'admin' && callerStoreId() == storeId;
+    }
+
+    function isStoreAdminOrManager(storeId) {
+      return (callerRole() == 'admin' || callerRole() == 'manager') && callerStoreId() == storeId;
+    }
+
+    // Users collection
+    match /users/{uid} {
+      // Allow login lookup & same-store visibility
+      allow read: if isSignedIn();
+
+      // Store registration or Admin creating staff
+      allow create: if isSignedIn();
+
+      // Admin can edit any staff in their store; Manager cannot touch salaryHistory or role;
+      // Employees can only update their own pending device binding request
+      allow update: if isSignedIn() && (
+        isStoreAdmin(resource.data.storeId) ||
+        (
+          isStoreAdminOrManager(resource.data.storeId) &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['salaryHistory', 'role', 'monthlyBaseSalary', 'otHourlyRate'])
+        ) ||
+        (
+          request.auth.uid == uid &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['pendingDeviceId', 'pendingDeviceLabel'])
+        )
+      );
+
+      allow delete: if isSignedIn() && isStoreAdmin(resource.data.storeId);
+    }
+
+    // Stores & subcollections
+    match /stores/{storeId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isStoreAdmin(storeId);
+
+      // Shifts & Day Overrides
+      match /shifts/{shiftId} {
+        allow read: if isSignedIn();
+        allow write: if isStoreAdmin(storeId);
+      }
+
+      match /day_overrides/{dateKey} {
+        allow read: if isSignedIn();
+        allow write: if isStoreAdminOrManager(storeId);
+      }
+
+      // Attendance: staff can only create/update their own un-locked record;
+      // Admin/Manager can edit any record in their store
+      match /attendance/{recordId} {
+        allow read: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          resource.data.uid == request.auth.uid
+        );
+        allow create: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          request.resource.data.uid == request.auth.uid
+        );
+        allow update: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          (
+            resource.data.uid == request.auth.uid &&
+            resource.data.isManualOverride != true
+          )
+        );
+        allow delete: if isStoreAdmin(storeId);
+      }
+
+      // Transactions (Advances / Bonuses / Deductions): Admin & Manager only
+      match /transactions/{txId} {
+        allow read: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          resource.data.uid == request.auth.uid
+        );
+        allow write: if isStoreAdminOrManager(storeId);
+      }
+
+      // Locked Payroll Snapshots: Admin-only write
+      match /payroll_snapshots/{snapshotId} {
+        allow read: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          resource.data.uid == request.auth.uid
+        );
+        allow write: if isStoreAdmin(storeId);
+      }
+    }
+  }
+}
