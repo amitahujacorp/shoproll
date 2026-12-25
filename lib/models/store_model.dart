@@ -21,6 +21,7 @@ class StoreModel {
   final bool allowManagerTransactions;
   final bool allowManagerPunchEdits;
   final bool requireOvertimeApproval;
+  final bool showEarningsToEmployees;
 
   const StoreModel({
     required this.storeId,
@@ -45,6 +46,7 @@ class StoreModel {
     this.allowManagerTransactions = true,
     this.allowManagerPunchEdits = true,
     this.requireOvertimeApproval = true,
+    this.showEarningsToEmployees = true,
   });
 
   String effectivePayrollTypeForMonth(String monthKey) {
@@ -84,6 +86,7 @@ class StoreModel {
       allowManagerTransactions: map['allowManagerTransactions'] != false,
       allowManagerPunchEdits: map['allowManagerPunchEdits'] != false,
       requireOvertimeApproval: map['requireOvertimeApproval'] != false,
+      showEarningsToEmployees: map['showEarningsToEmployees'] != false,
     );
   }
 
@@ -111,6 +114,7 @@ class StoreModel {
       'allowManagerTransactions': allowManagerTransactions,
       'allowManagerPunchEdits': allowManagerPunchEdits,
       'requireOvertimeApproval': requireOvertimeApproval,
+      'showEarningsToEmployees': showEarningsToEmployees,
     };
     if (setupKey != null) {
       data['setupKey'] = setupKey;
