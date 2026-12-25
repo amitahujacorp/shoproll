@@ -198,14 +198,6 @@ class PayrollService {
     return dt;
   }
 
-  double _shiftDurationHours(ShiftModel? shift) {
-    if (shift == null) return 11.0;
-    final start = DateTime(2026, 1, 1, shift.startHour, shift.startMinute);
-    final end = _normalizeEnd(start, shift.endHour, shift.endMinute);
-    final hours = end.difference(start).inMinutes / 60.0;
-    return hours > 0 ? hours : 11.0;
-  }
-
   int _resolveDivisorDays(StoreModel store, EmployeeModel emp, String monthKey) {
     if (emp.payrollDivisorOverride != null && emp.payrollDivisorOverride! > 0) {
       return emp.payrollDivisorOverride!;
@@ -241,13 +233,9 @@ class PayrollService {
     required List<StaffTransactionModel> allTransactions,
     required DayOverrideMap dayOverrides,
   }) {
-    final effectiveMode = (emp.payrollTypeOverride == 'hourly' ||
-            emp.payrollTypeOverride == 'monthly')
-        ? emp.payrollTypeOverride!
-        : store.effectivePayrollTypeForMonth(monthKey);
-
-    final standardShiftHours = _shiftDurationHours(shift);
-    final standardShiftMins = (standardShiftHours * 60).round();
+    final standardShiftHours = shift?.durationHours ?? 11.0;
+    final minFullHours = shift?.minFullDayHours ?? 9.5;
+    final minHalfHours = shift?.minHalfDayHours ?? 4.5;
     final divisorDays = _resolveDivisorDays(store, emp, monthKey);
     final perDayRate =
         divisorDays > 0 ? emp.monthlyBaseSalary / divisorDays : 0.0;
@@ -267,21 +255,22 @@ class PayrollService {
     int explicitPaidOffs = 0;
     int approvedLeaves = 0;
     int absentDays = 0;
-    int lateOccurrencesAfterGrace = 0;
     int totalLateMins = 0;
     int totalEarlyMins = 0;
+    int totalBreakMins = 0;
     int approvedOtMins = 0;
     int missingPunchOutCount = 0;
     double regularWorkedHours = 0.0;
+    double subHalfHourlyCreditHours = 0.0;
     double shopOverrideCreditHours = 0.0;
     double weeklyOffExtraHours = 0.0;
 
     final creditedOffDates = <String>{};
     final recordedDates = <String>{};
+    final absentDates = <String>{};
 
     for (final a in empAtt) {
       recordedDates.add(a.date);
-
       final dayDate = _parseDate(a.date, now);
       final isScheduledWeeklyOff = emp.weeklyPaidOffDay >= 1 &&
           emp.weeklyPaidOffDay <= 7 &&
@@ -345,47 +334,27 @@ class PayrollService {
         dayNetHours = rawMins.clamp(0, 1440) / 60.0;
       } else if (a.isClockedIn && a.punchInTime != null) {
         missingPunchOutCount++;
-        if (effectiveMode == 'monthly' &&
-            effectiveClose.isAfter(a.punchInTime!)) {
-          final payableStart = a.punchInTime!.isBefore(effectiveOpen)
-              ? effectiveOpen
-              : a.punchInTime!;
-          dayNetHours = (effectiveClose.difference(payableStart).inMinutes -
-                      a.breakMinutes)
-                  .clamp(0, 1440) /
-              60.0;
-        } else {
-          dayNetHours = 0.0;
-        }
+        final closeTarget =
+            DateTime(dayDate.year, dayDate.month, dayDate.day,
+                store.autoCloseHour, store.autoCloseMinute);
+        final autoClose =
+            closeTarget.isAfter(a.punchInTime!) ? closeTarget : effectiveClose;
+        final payableStart = a.punchInTime!.isBefore(effectiveOpen)
+            ? effectiveOpen
+            : a.punchInTime!;
+        dayNetHours = (autoClose.difference(payableStart).inMinutes -
+                    a.breakMinutes)
+                .clamp(0, 1440) /
+            60.0;
       }
 
-      if (override != null && shift != null) {
-        if (ovType == 'holiday') {
-          shopOverrideCreditHours += standardShiftHours;
-          creditedOffDates.add(a.date);
-        } else {
-          if (shiftEnd.isAfter(effectiveClose)) {
-            final outTime = a.punchOutTime ?? effectiveClose;
-            if (!outTime.isBefore(
-              effectiveClose.subtract(const Duration(minutes: 15)),
-            )) {
-              shopOverrideCreditHours +=
-                  shiftEnd.difference(effectiveClose).inMinutes / 60.0;
-            }
-          }
-          if (effectiveOpen.isAfter(shiftStart) && a.punchInTime != null) {
-            if (!a.punchInTime!.isAfter(
-              effectiveOpen.add(Duration(minutes: shift.dailyGraceMinutes)),
-            )) {
-              shopOverrideCreditHours +=
-                  effectiveOpen.difference(shiftStart).inMinutes / 60.0;
-            }
-          }
-        }
+      if (override != null && shift != null && ovType == 'holiday') {
+        shopOverrideCreditHours += standardShiftHours;
+        creditedOffDates.add(a.date);
       }
 
-      final isExtremeLate =
-          standardShiftMins > 0 && a.lateMinutes > (standardShiftMins * 0.5);
+      final hasCustomShopWindow =
+          override != null && (hasLateOpen || hasCustomClose);
 
       if (isScheduledWeeklyOff &&
           (a.status == 'present' || a.status == 'half_day') &&
@@ -393,32 +362,6 @@ class PayrollService {
         weeklyOffExtraHours += dayNetHours;
       } else {
         switch (a.status) {
-          case 'present':
-            if (isExtremeLate) {
-              if (dayNetHours >= (standardShiftHours * 0.25)) {
-                halfDays++;
-              } else {
-                absentDays++;
-              }
-              regularWorkedHours += dayNetHours;
-            } else {
-              presentDays++;
-              regularWorkedHours += dayNetHours;
-              totalLateMins += a.lateMinutes;
-              totalEarlyMins += a.earlyLeaveMinutes;
-              if (a.lateMinutes > (shift?.dailyGraceMinutes ?? 15)) {
-                lateOccurrencesAfterGrace++;
-              }
-            }
-            break;
-          case 'half_day':
-            halfDays++;
-            regularWorkedHours += dayNetHours;
-            if (!isExtremeLate) {
-              totalLateMins += a.lateMinutes;
-              totalEarlyMins += a.earlyLeaveMinutes;
-            }
-            break;
           case 'paid_off':
             explicitPaidOffs++;
             creditedOffDates.add(a.date);
@@ -428,6 +371,44 @@ class PayrollService {
             break;
           case 'absent':
             absentDays++;
+            absentDates.add(a.date);
+            break;
+          case 'half_day':
+            halfDays++;
+            regularWorkedHours += dayNetHours;
+            totalBreakMins += a.breakMinutes;
+            break;
+          case 'present':
+          default:
+            if (a.isManualOverride) {
+              presentDays++;
+              regularWorkedHours += dayNetHours;
+              totalLateMins += a.lateMinutes;
+              totalEarlyMins += a.earlyLeaveMinutes;
+              totalBreakMins += a.breakMinutes;
+            } else if (hasCustomShopWindow) {
+              presentDays++;
+              regularWorkedHours += dayNetHours;
+              totalLateMins += a.lateMinutes;
+              totalEarlyMins += a.earlyLeaveMinutes;
+              totalBreakMins += a.breakMinutes;
+            } else if (dayNetHours >= minFullHours) {
+              presentDays++;
+              regularWorkedHours += dayNetHours;
+              totalLateMins += a.lateMinutes;
+              totalEarlyMins += a.earlyLeaveMinutes;
+              totalBreakMins += a.breakMinutes;
+            } else if (dayNetHours >= minHalfHours) {
+              halfDays++;
+              regularWorkedHours += dayNetHours;
+              totalBreakMins += a.breakMinutes;
+            } else if (dayNetHours > 0) {
+              subHalfHourlyCreditHours += dayNetHours;
+              totalBreakMins += a.breakMinutes;
+            } else {
+              absentDays++;
+              absentDates.add(a.date);
+            }
             break;
         }
       }
@@ -461,8 +442,15 @@ class PayrollService {
       final isHoliday = dayOverrides[dateStr]?['type']?.toString() == 'holiday';
 
       if (isWeeklyOff) {
-        final existing = empAtt.where((a) => a.date == dateStr).toList();
-        if (existing.isEmpty || existing.first.status != 'absent') {
+        final prevKey = AttendanceService.formatDateKey(
+          dt.subtract(const Duration(days: 1)),
+        );
+        final nextKey = AttendanceService.formatDateKey(
+          dt.add(const Duration(days: 1)),
+        );
+        final sandwichedByAbsent =
+            absentDates.contains(prevKey) && absentDates.contains(nextKey);
+        if (!sandwichedByAbsent && !absentDates.contains(dateStr)) {
           autoOffAndHolidayCount++;
           creditedOffDates.add(dateStr);
         }
@@ -478,29 +466,18 @@ class PayrollService {
     final payableDays =
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
-    double exactBasePay = 0.0;
-    int chargeableShortfallMins = 0;
-    double exactShortfallPenalty = 0.0;
+    final poolUsedMins = totalLateMins + totalEarlyMins + totalBreakMins;
+    final gracePool = emp.monthlyGraceMinutes > 0
+        ? emp.monthlyGraceMinutes
+        : store.defaultMonthlyGraceMinutes;
+    final chargeableShortfallMins =
+        (poolUsedMins - gracePool).clamp(0, 100000);
 
-    if (effectiveMode == 'hourly') {
-      final creditedNonWorkHours =
-          (totalPaidOffs + approvedLeaves) * standardShiftHours;
-      final totalHourlyBaseHours =
-          regularWorkedHours + shopOverrideCreditHours + creditedNonWorkHours;
-      exactBasePay = totalHourlyBaseHours * hourlyBaseRate;
-    } else {
-      exactBasePay = payableDays * perDayRate;
-      final combinedShortfallMins = totalLateMins + totalEarlyMins;
-      chargeableShortfallMins =
-          (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
-      exactShortfallPenalty = lateOccurrencesAfterGrace * store.latePenaltyPerDay;
-    }
-
-    final effectiveExtraRate =
-        (emp.otHourlyRate > 0 ? emp.otHourlyRate : hourlyBaseRate) *
-            emp.extraPayDayMultiplier;
-    final exactWeeklyOffExtraPay = weeklyOffExtraHours * effectiveExtraRate;
-    final exactOvertimePay = (approvedOtMins / 60.0) * emp.otHourlyRate;
+    final exactBasePay = (payableDays * perDayRate) +
+        (subHalfHourlyCreditHours * hourlyBaseRate);
+    final exactWeeklyOffExtraPay =
+        weeklyOffExtraHours * hourlyBaseRate * store.extraPayMultiplier;
+    final exactOvertimePay = (approvedOtMins / 60.0) * hourlyBaseRate;
 
     double bonusTotal = 0.0;
     double advanceTotal = 0.0;
@@ -525,13 +502,12 @@ class PayrollService {
     final earnedBasePay = exactBasePay.roundToDouble();
     final weeklyOffExtraPay = exactWeeklyOffExtraPay.roundToDouble();
     final overtimePay = exactOvertimePay.roundToDouble();
-    final shortfallPenalty = exactShortfallPenalty.roundToDouble();
+    const shortfallPenalty = 0.0;
 
     final netPayable = (earnedBasePay +
             weeklyOffExtraPay +
             overtimePay +
             bonusTotal -
-            shortfallPenalty -
             advanceTotal -
             deductionTotal)
         .roundToDouble();
@@ -543,12 +519,12 @@ class PayrollService {
       role: emp.role,
       isTestAccount: emp.isTestAccount,
       monthKey: monthKey,
-      payrollModeUsed: effectiveMode,
+      payrollModeUsed: 'monthly',
       monthlyBaseSalary: emp.monthlyBaseSalary,
       divisorDays: divisorDays,
       perDayRate: double.parse(perDayRate.toStringAsFixed(2)),
       hourlyBaseRate: double.parse(hourlyBaseRate.toStringAsFixed(2)),
-      otHourlyRate: emp.otHourlyRate,
+      otHourlyRate: double.parse(hourlyBaseRate.toStringAsFixed(2)),
       presentDays: presentDays,
       halfDays: halfDays,
       paidOffDays: totalPaidOffs,
@@ -556,7 +532,8 @@ class PayrollService {
       absentDays: absentDays,
       payableDays: payableDays,
       totalNetWorkedHours: double.parse(
-        (regularWorkedHours + weeklyOffExtraHours).toStringAsFixed(1),
+        (regularWorkedHours + weeklyOffExtraHours + subHalfHourlyCreditHours)
+            .toStringAsFixed(1),
       ),
       shopOverrideCreditedHours: double.parse(
         shopOverrideCreditHours.toStringAsFixed(1),
@@ -567,7 +544,7 @@ class PayrollService {
       missingPunchOutCount: missingPunchOutCount,
       totalLateMinutes: totalLateMins,
       totalEarlyLeaveMinutes: totalEarlyMins,
-      graceMinutesAllowed: emp.monthlyGraceMinutes,
+      graceMinutesAllowed: gracePool,
       chargeableShortfallMinutes: chargeableShortfallMins,
       totalOvertimeMinutes: approvedOtMins,
       earnedBasePay: earnedBasePay,
@@ -587,17 +564,12 @@ class PayrollService {
     required List<MonthlyPayslipSummary> slips,
   }) async {
     final doc = pw.Document();
-    double sumBase = 0,
-        sumExtra = 0,
-        sumBonus = 0,
-        sumShortfall = 0,
-        sumAdv = 0,
-        sumNet = 0;
+    double sumBase = 0, sumExtra = 0, sumBonus = 0, sumDed = 0, sumAdv = 0, sumNet = 0;
     for (final s in slips) {
       sumBase += s.earnedBasePay;
       sumExtra += s.overtimePay + s.weeklyOffExtraPay;
       sumBonus += s.bonusTotal;
-      sumShortfall += s.shortfallPenalty + s.deductionTotal;
+      sumDed += s.deductionTotal;
       sumAdv += s.advanceTotal;
       sumNet += s.netPayable;
     }
@@ -619,7 +591,7 @@ class PayrollService {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    '${store.storeName.toUpperCase()} — MONTHLY ATTENDANCE & PAYROLL REGISTER',
+                    '${store.storeName.toUpperCase()} — MONTHLY PAYROLL REGISTER',
                     style: pw.TextStyle(
                       color: PdfColors.white,
                       fontSize: 13,
@@ -648,12 +620,12 @@ class PayrollService {
               cellStyle: const pw.TextStyle(fontSize: 8.5),
               headers: const [
                 'Staff Name',
-                'Mode',
                 'Pres',
                 'Half',
                 'Offs',
+                'Absent',
                 'Net Hrs',
-                'Shortfall',
+                'OT Mins',
                 'Base Earned',
                 'OT + Off',
                 'Bonus/Adj+',
@@ -665,16 +637,16 @@ class PayrollService {
                 for (final s in slips)
                   [
                     s.employeeName,
-                    s.payrollModeUsed.toUpperCase(),
                     '${s.presentDays}',
                     '${s.halfDays}',
                     '${s.paidOffDays}',
+                    '${s.absentDays}',
                     '${s.totalNetWorkedHours.toStringAsFixed(1)}h',
-                    '${s.chargeableShortfallMinutes}m',
+                    '${s.totalOvertimeMinutes}m',
                     s.earnedBasePay.toStringAsFixed(0),
                     (s.overtimePay + s.weeklyOffExtraPay).toStringAsFixed(0),
                     s.bonusTotal.toStringAsFixed(0),
-                    (s.shortfallPenalty + s.deductionTotal).toStringAsFixed(0),
+                    s.deductionTotal.toStringAsFixed(0),
                     s.advanceTotal.toStringAsFixed(0),
                     'Rs. ${s.netPayable.toStringAsFixed(0)}',
                   ],
@@ -689,24 +661,10 @@ class PayrollService {
                   sumBase.toStringAsFixed(0),
                   sumExtra.toStringAsFixed(0),
                   sumBonus.toStringAsFixed(0),
-                  sumShortfall.toStringAsFixed(0),
+                  sumDed.toStringAsFixed(0),
                   sumAdv.toStringAsFixed(0),
                   'Rs. ${sumNet.toStringAsFixed(0)}',
                 ],
-              ],
-            ),
-            pw.Spacer(),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  'Generated by ShopRoll • ${store.storeName}',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-                pw.Text(
-                  'Authorized Signatory',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
               ],
             ),
           ],
@@ -727,12 +685,12 @@ class PayrollService {
   }) async {
     final buf = StringBuffer()
       ..writeln(
-        'Staff Name,Username,Role,Mode,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Chargeable Shortfall Mins,Approved OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus & Positive Adj,Shortfall Penalty,Deductions & Negative Adj,Advances,Net Payable',
+        'Staff Name,Username,Role,Base Salary,Present Days,Half Days,Paid Offs,Leaves,Absent,Net Worked Hours,Late Mins,Early Out Mins,Approved OT Mins,Base Earned,Weekly Off Extra Pay,OT Pay,Bonus & Positive Adj,Deductions & Negative Adj,Advances,Net Payable',
       );
     for (final s in slips) {
       final safeName = '"${s.employeeName.replaceAll('"', '""')}"';
       buf.writeln(
-        '$safeName,${s.username},${s.role},${s.payrollModeUsed},${s.monthlyBaseSalary.toStringAsFixed(0)},${s.presentDays},${s.halfDays},${s.paidOffDays},${s.approvedLeaveDays},${s.absentDays},${s.totalNetWorkedHours.toStringAsFixed(1)},${s.totalLateMinutes},${s.totalEarlyLeaveMinutes},${s.chargeableShortfallMinutes},${s.totalOvertimeMinutes},${s.earnedBasePay.toStringAsFixed(0)},${s.weeklyOffExtraPay.toStringAsFixed(0)},${s.overtimePay.toStringAsFixed(0)},${s.bonusTotal.toStringAsFixed(0)},${s.shortfallPenalty.toStringAsFixed(0)},${s.deductionTotal.toStringAsFixed(0)},${s.advanceTotal.toStringAsFixed(0)},${s.netPayable.toStringAsFixed(0)}',
+        '$safeName,${s.username},${s.role},${s.monthlyBaseSalary.toStringAsFixed(0)},${s.presentDays},${s.halfDays},${s.paidOffDays},${s.approvedLeaveDays},${s.absentDays},${s.totalNetWorkedHours.toStringAsFixed(1)},${s.totalLateMinutes},${s.totalEarlyLeaveMinutes},${s.totalOvertimeMinutes},${s.earnedBasePay.toStringAsFixed(0)},${s.weeklyOffExtraPay.toStringAsFixed(0)},${s.overtimePay.toStringAsFixed(0)},${s.bonusTotal.toStringAsFixed(0)},${s.deductionTotal.toStringAsFixed(0)},${s.advanceTotal.toStringAsFixed(0)},${s.netPayable.toStringAsFixed(0)}',
       );
     }
 
@@ -766,231 +724,46 @@ class PayrollService {
               child: pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        store.storeName.toUpperCase(),
-                        style: pw.TextStyle(
-                          color: PdfColors.white,
-                          fontSize: 18,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      if (store.address.isNotEmpty)
-                        pw.Text(
-                          store.address,
-                          style: const pw.TextStyle(
-                            color: PdfColors.white,
-                            fontSize: 10,
-                          ),
-                        ),
-                    ],
+                  pw.Text(
+                    '${store.storeName.toUpperCase()} — SALARY SLIP',
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 15,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
                   ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text(
-                        'SALARY SLIP (${slip.payrollModeUsed.toUpperCase()})',
-                        style: pw.TextStyle(
-                          color: PdfColors.white,
-                          fontSize: 13,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.Text(
-                        'Month: ${slip.monthKey}',
-                        style: const pw.TextStyle(
-                          color: PdfColors.white,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            pw.SizedBox(height: 14),
-            pw.Container(
-              padding: const pw.EdgeInsets.all(10),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: PdfColors.grey400),
-                borderRadius: pw.BorderRadius.circular(4),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'Employee: ${slip.employeeName}',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                      ),
-                      pw.Text(
-                        'Role: ${slip.role.toUpperCase()} (@${slip.username})',
-                        style: const pw.TextStyle(fontSize: 10),
-                      ),
-                    ],
-                  ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text(
-                        slip.payrollModeUsed == 'hourly'
-                            ? 'Hourly Rate: Rs. ${slip.hourlyBaseRate.toStringAsFixed(1)} / hr'
-                            : 'Base Salary: Rs. ${slip.monthlyBaseSalary.toStringAsFixed(0)} / mo',
-                      ),
-                      pw.Text(
-                        'OT Rate: Rs. ${slip.otHourlyRate.toStringAsFixed(1)} / hr',
-                        style: const pw.TextStyle(fontSize: 10),
-                      ),
-                    ],
+                  pw.Text(
+                    'Month: ${slip.monthKey}',
+                    style: const pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ),
             ),
             pw.SizedBox(height: 12),
+            pw.Text('Employee: ${slip.employeeName} (@${slip.username})'),
             pw.Text(
-              'Attendance & Hours Summary',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
+              'Present: ${slip.presentDays} • Half: ${slip.halfDays} • Offs: ${slip.paidOffDays} • Absent: ${slip.absentDays}',
             ),
-            pw.SizedBox(height: 4),
-            pw.TableHelper.fromTextArray(
-              headerStyle:
-                  pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              headers: const [
-                'Present',
-                'Half',
-                'Paid Offs',
-                'Leaves',
-                'Net Hrs',
-                'Shortfall (Late+Early)',
-                'Approved OT Mins',
-              ],
-              data: [
-                [
-                  '${slip.presentDays}',
-                  '${slip.halfDays}',
-                  '${slip.paidOffDays}',
-                  '${slip.approvedLeaveDays}',
-                  '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                  '${slip.chargeableShortfallMinutes}m (of ${slip.totalShortfallMinutes}m)',
-                  '${slip.totalOvertimeMinutes}m',
-                ],
-              ],
-            ),
-            pw.SizedBox(height: 14),
             pw.Text(
-              'Earnings & Deductions',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
+              'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h • Approved OT: ${slip.totalOvertimeMinutes}m',
             ),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 12),
             pw.TableHelper.fromTextArray(
-              headerStyle:
-                  pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
-              cellStyle: const pw.TextStyle(fontSize: 10),
-              headers: const [
-                'Earnings',
-                'Amount (Rs.)',
-                'Deductions',
-                'Amount (Rs.)',
-              ],
+              headers: const ['Component', 'Amount (Rs.)'],
               data: [
+                ['Base Earned', slip.earnedBasePay.toStringAsFixed(0)],
                 [
-                  'Earned Base Pay',
-                  slip.earnedBasePay.toStringAsFixed(0),
-                  'Cash Advances',
-                  slip.advanceTotal.toStringAsFixed(0),
+                  'Weekly Off Extra (1.0x)',
+                  slip.weeklyOffExtraPay.toStringAsFixed(0)
                 ],
-                [
-                  'Weekly Off Extra Work',
-                  slip.weeklyOffExtraPay.toStringAsFixed(0),
-                  'Late Penalty (${slip.chargeableShortfallMinutes}m)',
-                  slip.shortfallPenalty.toStringAsFixed(0),
-                ],
-                [
-                  'Overtime + Bonus / Adj+',
-                  (slip.overtimePay + slip.bonusTotal).toStringAsFixed(0),
-                  'Other Ded / Adj-',
-                  slip.deductionTotal.toStringAsFixed(0),
-                ],
-                [
-                  'Gross Earnings',
-                  slip.grossEarnings.toStringAsFixed(0),
-                  'Total Deductions',
-                  slip.totalDeductions.toStringAsFixed(0),
-                ],
-              ],
-            ),
-            pw.SizedBox(height: 14),
-            pw.Container(
-              padding: const pw.EdgeInsets.all(12),
-              decoration: pw.BoxDecoration(
-                color: PdfColors.teal50,
-                border: pw.Border.all(color: PdfColors.teal700),
-                borderRadius: pw.BorderRadius.circular(4),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text(
-                    'NET PAYABLE SALARY',
-                    style: pw.TextStyle(
-                      fontSize: 13,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.teal900,
-                    ),
-                  ),
-                  pw.Text(
-                    'Rs. ${slip.netPayable.toStringAsFixed(0)}',
-                    style: pw.TextStyle(
-                      fontSize: 15,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.teal900,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (empTransactions.isNotEmpty) ...[
-              pw.SizedBox(height: 14),
-              pw.Text(
-                'Advances, Bonuses & Adjustments Ledger',
-                style:
-                    pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11),
-              ),
-              pw.SizedBox(height: 4),
-              pw.TableHelper.fromTextArray(
-                headerStyle:
-                    pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-                cellStyle: const pw.TextStyle(fontSize: 9),
-                headers: const ['Date', 'Type', 'Remarks', 'Amount (Rs.)'],
-                data: empTransactions
-                    .map((t) => [
-                          AttendanceService.formatDateKeyWithDay(t.date),
-                          t.type.toUpperCase(),
-                          t.remarks.isEmpty ? '-' : t.remarks,
-                          t.amount >= 0
-                              ? '+${t.amount.toStringAsFixed(0)}'
-                              : t.amount.toStringAsFixed(0),
-                        ])
-                    .toList(),
-              ),
-            ],
-            pw.Spacer(),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  'Authorized Signatory (${store.storeName})',
-                  style: const pw.TextStyle(fontSize: 10),
-                ),
-                pw.Text(
-                  'Employee Signature',
-                  style: const pw.TextStyle(fontSize: 10),
-                ),
+                ['Overtime (1.0x)', slip.overtimePay.toStringAsFixed(0)],
+                ['Bonus / Adj+', slip.bonusTotal.toStringAsFixed(0)],
+                ['Advances', '-${slip.advanceTotal.toStringAsFixed(0)}'],
+                ['Deductions / Adj-', '-${slip.deductionTotal.toStringAsFixed(0)}'],
+                ['Net Payable', slip.netPayable.toStringAsFixed(0)],
               ],
             ),
           ],
