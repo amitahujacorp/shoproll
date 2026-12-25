@@ -13,6 +13,7 @@ class StoreModel {
   final int autoCloseMinute;
   final int otBufferMinutes;
   final int defaultMonthlyGraceMinutes;
+  final double latePenaltyPerDay;
   final String payrollType; // 'monthly' | 'hourly'
   final String? pendingPayrollType; // 'monthly' | 'hourly' | null
   final String? pendingPayrollEffectiveMonth; // 'YYYY-MM'
@@ -38,6 +39,7 @@ class StoreModel {
     this.autoCloseMinute = 0,
     this.otBufferMinutes = 30,
     this.defaultMonthlyGraceMinutes = 180,
+    this.latePenaltyPerDay = 0.0,
     this.payrollType = 'monthly',
     this.pendingPayrollType,
     this.pendingPayrollEffectiveMonth,
@@ -77,6 +79,7 @@ class StoreModel {
       otBufferMinutes: _toInt(map['otBufferMinutes'], 30),
       defaultMonthlyGraceMinutes:
           _toInt(map['defaultMonthlyGraceMinutes'], 180),
+      latePenaltyPerDay: _toDouble(map['latePenaltyPerDay'], 0.0),
       payrollType: (map['payrollType'] ?? 'monthly').toString(),
       pendingPayrollType: map['pendingPayrollType']?.toString(),
       pendingPayrollEffectiveMonth:
@@ -106,6 +109,7 @@ class StoreModel {
       'autoCloseMinute': autoCloseMinute,
       'otBufferMinutes': otBufferMinutes,
       'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
+      'latePenaltyPerDay': latePenaltyPerDay,
       'payrollType': payrollType,
       'pendingPayrollType': pendingPayrollType,
       'pendingPayrollEffectiveMonth': pendingPayrollEffectiveMonth,
