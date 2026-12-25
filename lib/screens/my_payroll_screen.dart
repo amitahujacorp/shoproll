@@ -166,14 +166,23 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
     final now = DateTime.now();
     final isCurrentMonth =
         _selectedMonth.year == now.year && _selectedMonth.month == now.month;
+    final canViewEarnings = widget.store.showEarningsToEmployees;
 
     return StreamBuilder<_PayrollBundle>(
       stream: _bundleController?.stream,
       builder: (context, snap) {
         final bundle = snap.data;
+        final empAtt = (bundle?.attendance ?? const <AttendanceModel>[])
+            .where((a) => a.uid == widget.employee.uid)
+            .toList();
         final monthTx = (bundle?.transactions ?? const <StaffTransactionModel>[])
             .where((t) => t.uid == widget.employee.uid)
             .toList();
+
+        final totalBreakMins = empAtt.fold<int>(
+          0,
+          (sum, a) => sum + a.breakMinutes,
+        );
 
         final lockedSlip = bundle?.lockedMap[widget.employee.uid];
         final slip = lockedSlip ??
@@ -211,7 +220,9 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                           child: Column(
                             children: [
                               Text(
-                                'My Payroll ($monthKey)',
+                                canViewEarnings
+                                    ? 'My Payroll ($monthKey)'
+                                    : 'My Attendance ($monthKey)',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   fontSize: 15,
@@ -240,105 +251,116 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4F1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Net Payable',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0B5E58),
+                    if (canViewEarnings) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F4F1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Net Payable',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0B5E58),
+                                  ),
                                 ),
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: () => setState(
-                                  () => _revealAmounts = !_revealAmounts,
+                                FilledButton.tonalIcon(
+                                  onPressed: () => setState(
+                                    () => _revealAmounts = !_revealAmounts,
+                                  ),
+                                  icon: Icon(
+                                    _revealAmounts
+                                        ? Icons.visibility_off_rounded
+                                        : Icons.visibility_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _revealAmounts ? 'Hide' : 'Show Amounts',
+                                  ),
                                 ),
-                                icon: Icon(
-                                  _revealAmounts
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  _revealAmounts ? 'Hide' : 'Show Amounts',
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _money(slip.netPayable),
-                            style: const TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0B5E58),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Today\'s shift settles automatically after punch-out & shop closing time.',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.black54,
+                            const SizedBox(height: 6),
+                            Text(
+                              _money(slip.netPayable),
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0B5E58),
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Today\'s shift settles automatically after punch-out & shop closing time.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 12,
                       runSpacing: 6,
                       children: [
                         Text('Present: ${slip.presentDays}'),
-                        Text('Half: ${slip.halfDays}'),
+                        Text('Half Days: ${slip.halfDays}'),
+                        Text('Absent: ${slip.absentDays}'),
                         Text('Paid Offs & Holidays: ${slip.paidOffDays}'),
                         Text(
                           'Net Hrs: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
                         ),
-                        Text('Shortfall: ${slip.chargeableShortfallMinutes}m'),
+                        Text('Break Minutes: ${totalBreakMins}m'),
+                        Text('Late Minutes: ${slip.totalLateMinutes}m'),
+                        Text(
+                          'Early Leave Minutes: ${slip.totalEarlyLeaveMinutes}m',
+                        ),
+                        Text('Late Penalty Mins: ${slip.chargeableShortfallMinutes}m'),
                         Text('OT: ${slip.totalOvertimeMinutes}m'),
                       ],
                     ),
-                    const Divider(height: 18),
-                    _row('Base Earned', _money(slip.earnedBasePay)),
-                    _row(
-                      'OT + Weekly Off Extra',
-                      _money(slip.overtimePay + slip.weeklyOffExtraPay),
-                    ),
-                    _row('Bonus / Adj+', _money(slip.bonusTotal)),
-                    _row('Advances Taken', '-${_money(slip.advanceTotal)}'),
-                    _row(
-                      'Shortfall / Deductions',
-                      '-${_money(slip.shortfallPenalty + slip.deductionTotal)}',
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: () => _payrollService.printOrDownloadPayslipPdf(
-                        store: widget.store,
-                        slip: slip,
-                        empTransactions: monthTx,
+                    if (canViewEarnings) ...[
+                      const Divider(height: 18),
+                      _row('Base Earned', _money(slip.earnedBasePay)),
+                      _row(
+                        'OT + Weekly Off Extra',
+                        _money(slip.overtimePay + slip.weeklyOffExtraPay),
                       ),
-                      icon: const Icon(Icons.picture_as_pdf_rounded),
-                      label: const Text('Download PDF Payslip'),
-                    ),
+                      _row('Bonus / Adj+', _money(slip.bonusTotal)),
+                      _row('Advances Taken', '-${_money(slip.advanceTotal)}'),
+                      _row(
+                        'Shortfall / Deductions',
+                        '-${_money(slip.shortfallPenalty + slip.deductionTotal)}',
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _payrollService.printOrDownloadPayslipPdf(
+                          store: widget.store,
+                          slip: slip,
+                          empTransactions: monthTx,
+                        ),
+                        icon: const Icon(Icons.picture_as_pdf_rounded),
+                        label: const Text('Download PDF Payslip'),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-            if (monthTx.isNotEmpty) ...[
+            if (canViewEarnings && monthTx.isNotEmpty) ...[
               const SizedBox(height: 10),
               Card(
                 elevation: 0,
