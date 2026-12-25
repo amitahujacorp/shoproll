@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import '../models/payroll_models.dart';
 import '../models/store_model.dart';
 import '../services/payroll_service.dart';
 
@@ -13,8 +12,61 @@ class HolidayCalendarCard extends StatefulWidget {
   State<HolidayCalendarCard> createState() => _HolidayCalendarCardState();
 }
 
+class _DayOverrideEntry {
+  final String dateKey;
+  final String monthKey;
+  final String type;
+  final String reason;
+  final bool hasLateOpen;
+  final int? actualOpenHour;
+  final int? actualOpenMinute;
+  final bool hasCustomClose;
+  final int? actualCloseHour;
+  final int? actualCloseMinute;
+
+  const _DayOverrideEntry({
+    required this.dateKey,
+    required this.monthKey,
+    required this.type,
+    required this.reason,
+    required this.hasLateOpen,
+    required this.actualOpenHour,
+    required this.actualOpenMinute,
+    required this.hasCustomClose,
+    required this.actualCloseHour,
+    required this.actualCloseMinute,
+  });
+
+  factory _DayOverrideEntry.fromMap(String id, Map<String, dynamic> data) {
+    return _DayOverrideEntry(
+      dateKey: (data['dateKey'] ?? id).toString(),
+      monthKey: (data['monthKey'] ?? id.substring(0, 7)).toString(),
+      type: (data['type'] ?? 'holiday').toString(),
+      reason: (data['reason'] ?? '').toString(),
+      hasLateOpen: data['hasLateOpen'] == true,
+      actualOpenHour: (data['actualOpenHour'] as num?)?.toInt(),
+      actualOpenMinute: (data['actualOpenMinute'] as num?)?.toInt(),
+      hasCustomClose: data['hasCustomClose'] == true,
+      actualCloseHour: (data['actualCloseHour'] as num?)?.toInt(),
+      actualCloseMinute: (data['actualCloseMinute'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'dateKey': dateKey,
+        'monthKey': monthKey,
+        'type': type,
+        'reason': reason,
+        'hasLateOpen': hasLateOpen,
+        'actualOpenHour': actualOpenHour,
+        'actualOpenMinute': actualOpenMinute,
+        'hasCustomClose': hasCustomClose,
+        'actualCloseHour': actualCloseHour,
+        'actualCloseMinute': actualCloseMinute,
+      };
+}
+
 class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
-  final PayrollService _payrollService = PayrollService();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
@@ -25,15 +77,31 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
     return '$y-$m-$d';
   }
 
-  DocumentReference> _overrideDoc(String dateKey) {
+  CollectionReference> _overridesCollection() {
     return _db
         .collection('stores')
         .doc(widget.store.storeId)
-        .collection('day_overrides')
-        .doc(dateKey);
+        .collection('day_overrides');
   }
 
-  Future<void> _editDay(String dateKey, ShopDayOverrideModel? existing) async {
+  DocumentReference> _overrideDoc(String dateKey) {
+    return _overridesCollection().doc(dateKey);
+  }
+
+  Stream> _streamOverrides(String monthKey) {
+    return _overridesCollection()
+        .where('monthKey', isEqualTo: monthKey)
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+      final map = <String, _DayOverrideEntry>{};
+      for (final d in snap.docs) {
+        map[d.id] = _DayOverrideEntry.fromMap(d.id, d.data());
+      }
+      return map;
+    });
+  }
+
+  Future<void> _editDay(String dateKey, _DayOverrideEntry? existing) async {
     String selectedType = existing?.type ?? 'holiday';
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
     int openH = existing?.actualOpenHour ?? 10;
@@ -52,7 +120,7 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: selectedType,
+                  value: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'Day Type',
                     border: OutlineInputBorder(),
@@ -138,18 +206,19 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
 
     if (saved == true) {
       final isCustom = selectedType == 'custom_timing';
-      await _overrideDoc(dateKey).set({
-        'dateKey': dateKey,
-        'monthKey': dateKey.substring(0, 7),
-        'type': selectedType,
-        'reason': reasonCtrl.text.trim(),
-        'hasLateOpen': isCustom,
-        'actualOpenHour': isCustom ? openH : null,
-        'actualOpenMinute': isCustom ? openM : null,
-        'hasCustomClose': isCustom,
-        'actualCloseHour': isCustom ? closeH : null,
-        'actualCloseMinute': isCustom ? closeM : null,
-      });
+      final entry = _DayOverrideEntry(
+        dateKey: dateKey,
+        monthKey: dateKey.substring(0, 7),
+        type: selectedType,
+        reason: reasonCtrl.text.trim(),
+        hasLateOpen: isCustom,
+        actualOpenHour: isCustom ? openH : null,
+        actualOpenMinute: isCustom ? openM : null,
+        hasCustomClose: isCustom,
+        actualCloseHour: isCustom ? closeH : null,
+        actualCloseMinute: isCustom ? closeM : null,
+      );
+      await _overrideDoc(dateKey).set(entry.toMap());
     }
 
     reasonCtrl.dispose();
@@ -169,14 +238,10 @@ class _HolidayCalendarCardState extends State<HolidayCalendarCard> {
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: StreamBuilder<DayOverrideMap>(
-          stream: _payrollService.streamMonthlyDayOverrides(
-            widget.store.storeId,
-            monthKey,
-          ),
+        child: StreamBuilder>(
+          stream: _streamOverrides(monthKey),
           builder: (context, snap) {
-            final overrides =
-                snap.data ?? const <String, ShopDayOverrideModel>{};
+            final overrides = snap.data ?? const <String, _DayOverrideEntry>{};
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
