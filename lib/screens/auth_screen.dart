@@ -20,12 +20,10 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _statusMessage;
   bool _statusIsError = false;
 
-  // Sign-In controllers
   final _loginStoreCodeCtrl = TextEditingController();
   final _loginUsernameCtrl = TextEditingController();
   final _loginPinCtrl = TextEditingController();
 
-  // Register Store + Admin controllers
   final _setupKeyCtrl = TextEditingController();
   final _storeNameCtrl = TextEditingController();
   final _regStoreCodeCtrl = TextEditingController();
@@ -43,6 +41,20 @@ class _AuthScreenState extends State<AuthScreen> {
   int _shiftStartMinute = 0;
   int _shiftEndHour = 21;
   int _shiftEndMinute = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLastStoreCode();
+  }
+
+  Future<void> _loadLastStoreCode() async {
+    final lastCode = await _authService.getLastStoreCode();
+    if (!mounted || lastCode.isEmpty) return;
+    if (_loginStoreCodeCtrl.text.trim().isEmpty) {
+      setState(() => _loginStoreCodeCtrl.text = lastCode);
+    }
+  }
 
   @override
   void dispose() {
@@ -177,12 +189,10 @@ class _AuthScreenState extends State<AuthScreen> {
     return showTimePicker(
       context: ctx,
       initialTime: initial,
-      builder: (context, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 
@@ -542,7 +552,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                     DropdownButtonFormField<String>(
+                      DropdownButtonFormField<String>(
                         value: _payrollType,
                         decoration: const InputDecoration(
                           labelText: 'Default Payroll System',
