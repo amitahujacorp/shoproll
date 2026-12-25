@@ -116,8 +116,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
                         monthKey,
                       ),
                       builder: (context, ovSnap) {
-                        final dayOverrides = ovSnap.data ??
-                            const <String, ShopDayOverrideModel>{};
+                        final dayOverrides =
+                            ovSnap.data ?? const <String, Map<String, dynamic>>{};
 
                         return StreamBuilder<List<StaffTransactionModel>>(
                           stream: _payrollService.streamMonthlyTransactions(
@@ -600,7 +600,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 title: Text(
-                  '${tx.employeeName} •${tx.type.toUpperCase()}',
+                  '${tx.employeeName} • ${tx.type.toUpperCase()}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
@@ -611,7 +611,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   children: [
                     Text(
                       tx.type == 'adjustment' && tx.amount >= 0
-                          ? '+₹${tx.amount.toStringAsFixed(0)}' : '₹${tx.amount.toStringAsFixed(0)}',
+                          ? '+₹${tx.amount.toStringAsFixed(0)}'
+                          : '₹${tx.amount.toStringAsFixed(0)}',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: (tx.type == 'bonus' ||
@@ -645,7 +646,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
   ) {
     String selectedUid = staff.first.uid;
     String type = 'advance';
-    bool adjustmentIsCredit = true; // true = +credit/waiver, false = -debit
+    bool adjustmentIsCredit = true;
     final amountCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
     DateTime txDate = DateTime.now();
@@ -908,7 +909,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                   if (!ctx.mounted) return;
                                   Navigator.of(ctx).pop();
                                   _toast(
-                                      'Saved ₹${rawAmt.toStringAsFixed(0)} $type for${emp.fullName}');
+                                      'Saved ₹${rawAmt.toStringAsFixed(0)} $type for ${emp.fullName}');
                                 },
                           icon: const Icon(Icons.check_rounded),
                           label: Text(saving ? 'Saving...' : 'Save Entry'),
