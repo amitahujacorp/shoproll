@@ -13,6 +13,8 @@ class StoreModel {
   final int autoCloseMinute;
   final int otBufferMinutes;
   final int defaultMonthlyGraceMinutes;
+  final int minDaysForFullGracePool;
+  final bool deductExcessGraceOnLock;
   final double extraPayMultiplier;
   final String payrollDivisorMode; // 'fixed_30' | 'calendar_days' | 'working_days'
   final int defaultWeeklyPaidOffDay; // 1=Mon..7=Sun, 0=None
@@ -36,6 +38,8 @@ class StoreModel {
     this.autoCloseMinute = 0,
     this.otBufferMinutes = 30,
     this.defaultMonthlyGraceMinutes = 180,
+    this.minDaysForFullGracePool = 22,
+    this.deductExcessGraceOnLock = true,
     this.extraPayMultiplier = 1.0,
     this.payrollDivisorMode = 'fixed_30',
     this.defaultWeeklyPaidOffDay = 7,
@@ -62,6 +66,9 @@ class StoreModel {
       otBufferMinutes: _toInt(map['otBufferMinutes'], 30),
       defaultMonthlyGraceMinutes:
           _toInt(map['defaultMonthlyGraceMinutes'], 180),
+      minDaysForFullGracePool:
+          _toInt(map['minDaysForFullGracePool'], 22).clamp(1, 31),
+      deductExcessGraceOnLock: map['deductExcessGraceOnLock'] != false,
       extraPayMultiplier: _toDouble(map['extraPayMultiplier'], 1.0),
       payrollDivisorMode: (map['payrollDivisorMode'] ?? 'fixed_30').toString(),
       defaultWeeklyPaidOffDay: _toInt(map['defaultWeeklyPaidOffDay'], 7),
@@ -88,6 +95,8 @@ class StoreModel {
       'autoCloseMinute': autoCloseMinute,
       'otBufferMinutes': otBufferMinutes,
       'defaultMonthlyGraceMinutes': defaultMonthlyGraceMinutes,
+      'minDaysForFullGracePool': minDaysForFullGracePool,
+      'deductExcessGraceOnLock': deductExcessGraceOnLock,
       'payrollType': 'monthly',
       'extraPayMultiplier': extraPayMultiplier,
       'payrollDivisorMode': payrollDivisorMode,
