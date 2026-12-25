@@ -219,6 +219,55 @@ class PayrollService {
     return 30;
   }
 
+  DateTime _effectiveShopOpen(
+    int y,
+    int m,
+    int d,
+    ShiftModel? shift,
+    ShopDayOverrideModel? dayOverride,
+  ) {
+    if (dayOverride != null &&
+        dayOverride.hasLateOpen &&
+        dayOverride.actualOpenHour != null) {
+      return DateTime(
+        y,
+        m,
+        d,
+        dayOverride.actualOpenHour!,
+        dayOverride.actualOpenMinute ?? 0,
+      );
+    }
+    return DateTime(y, m, d, shift?.startHour ?? 10, shift?.startMinute ?? 0);
+  }
+
+  DateTime _effectiveShopClose(
+    int y,
+    int m,
+    int d,
+    ShiftModel? shift,
+    ShopDayOverrideModel? dayOverride,
+  ) {
+    if (dayOverride != null &&
+        dayOverride.hasCustomClose &&
+        dayOverride.actualCloseHour != null) {
+      return DateTime(
+        y,
+        m,
+        d,
+        dayOverride.actualCloseHour!,
+        dayOverride.actualCloseMinute ?? 0,
+      );
+    }
+    final startH = shift?.startHour ?? 10;
+    final endH = shift?.endHour ?? 21;
+    final endM = shift?.endMinute ?? 0;
+    var closeDt = DateTime(y, m, d, endH, endM);
+    if (endH < startH) {
+      closeDt = closeDt.add(const Duration(days: 1));
+    }
+    return closeDt;
+  }
+
   double _computeShopClosureCreditHours({
     required AttendanceModel att,
     required ShiftModel? shift,
@@ -275,6 +324,8 @@ class PayrollService {
     return credit;
   }
 
+  /// Evaluates payroll for Simple Shift (`monthly`) and Hourly (`hourly`) modes.
+  /// Today's shift settles into rupee totals only after punch-out AND shop close time.
   MonthlyPayslipSummary calculateEmployeePayroll({
     required StoreModel store,
     required EmployeeModel emp,
@@ -318,13 +369,11 @@ class PayrollService {
     double regularWorkedHours = 0.0;
     double shopOverrideCreditHours = 0.0;
     double weeklyOffExtraHours = 0.0;
-    double liveUncompletedTodayHours = 0.0;
 
     final recordedDates = <String>{};
 
     for (final a in empAtt) {
       recordedDates.add(a.date);
-      totalOtMins += a.overtimeMinutes;
 
       final dateParts = a.date.split('-');
       final y = int.tryParse(dateParts[0]) ?? now.year;
@@ -335,38 +384,42 @@ class PayrollService {
           emp.weeklyPaidOffDay <= 7 &&
           dayDate.weekday == emp.weeklyPaidOffDay;
 
-      double dayNetHours = a.workedHours;
-      bool isLiveOpenTodayShift = false;
+      final override = dayOverrides[a.date];
+      final effectiveOpen = _effectiveShopOpen(y, m, d, shift, override);
+      final effectiveClose = _effectiveShopClose(y, m, d, shift, override);
 
-      if (a.isClockedIn && a.punchInTime != null) {
-        if (a.date == todayStr) {
-          isLiveOpenTodayShift = true;
-          int breakSoFar = a.breakMinutes;
-          if (a.isOnBreak && a.activeBreakStartTime != null) {
-            breakSoFar += now
-                .difference(a.activeBreakStartTime!)
-                .inMinutes
-                .clamp(0, 300);
-          }
-          final liveMins =
-              (now.difference(a.punchInTime!).inMinutes - breakSoFar)
+      // Today's shift only settles once punched out AND shop close time has passed
+      if (a.date == todayStr &&
+          (a.isClockedIn || now.isBefore(effectiveClose))) {
+        continue;
+      }
+
+      totalOtMins += a.overtimeMinutes;
+
+      double dayNetHours = a.workedHours;
+      if (a.punchInTime != null && a.punchOutTime != null) {
+        // Early punch-in before shop open does not inflate paid hours
+        final payableStart = a.punchInTime!.isBefore(effectiveOpen)
+            ? effectiveOpen
+            : a.punchInTime!;
+        final rawMins = a.punchOutTime!.difference(payableStart).inMinutes -
+            a.breakMinutes;
+        dayNetHours = rawMins.clamp(0, 1440) / 60.0;
+      } else if (a.isClockedIn && a.punchInTime != null) {
+        // Past date missing punch-out
+        missingPunchOutCount++;
+        if (effectiveClose.isAfter(a.punchInTime!)) {
+          final payableStart = a.punchInTime!.isBefore(effectiveOpen)
+              ? effectiveOpen
+              : a.punchInTime!;
+          final cappedMins =
+              (effectiveClose.difference(payableStart).inMinutes -
+                      a.breakMinutes)
                   .clamp(0, 1440);
-          dayNetHours = liveMins / 60.0;
-        } else {
-          missingPunchOutCount++;
-          final endH = shift?.endHour ?? 21;
-          final endM = shift?.endMinute ?? 0;
-          final shiftEndDt = DateTime(y, m, d, endH, endM);
-          if (shiftEndDt.isAfter(a.punchInTime!)) {
-            final cappedMins =
-                (shiftEndDt.difference(a.punchInTime!).inMinutes - a.breakMinutes)
-                    .clamp(0, 1440);
-            dayNetHours = cappedMins / 60.0;
-          }
+          dayNetHours = cappedMins / 60.0;
         }
       }
 
-      final override = dayOverrides[a.date];
       final closureCredit = _computeShopClosureCreditHours(
         att: a,
         shift: shift,
@@ -375,18 +428,10 @@ class PayrollService {
       );
       shopOverrideCreditHours += closureCredit;
 
-      // Extreme late arrival safeguard: arriving more than 50% of shift late
-      // cannot be masked by the Monthly Grace pool; treat as half-day/absent
       final isExtremeLate =
           standardShiftMins > 0 && a.lateMinutes > (standardShiftMins * 0.5);
 
-      if (isLiveOpenTodayShift) {
-        // Do not credit a full completed day while shift is still in progress
-        liveUncompletedTodayHours += dayNetHours;
-        if (includeLiveTodayShift) {
-          regularWorkedHours += dayNetHours;
-        }
-      } else if (isScheduledWeeklyOff &&
+      if (isScheduledWeeklyOff &&
           (a.status == 'present' || a.status == 'half_day') &&
           dayNetHours > 0) {
         weeklyOffExtraHours += dayNetHours;
@@ -394,7 +439,6 @@ class PayrollService {
         switch (a.status) {
           case 'present':
             if (isExtremeLate) {
-              // If worked < 25% of shift, count 0 days; if 25%-50%, count 0.5 day
               if (dayNetHours >= (standardShiftHours * 0.25)) {
                 halfDays++;
               } else {
@@ -484,37 +528,31 @@ class PayrollService {
     final payableDays =
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
-    double earnedBasePay = 0.0;
+    double exactBasePay = 0.0;
     int chargeableShortfallMins = 0;
-    double shortfallPenalty = 0.0;
+    double exactShortfallPenalty = 0.0;
 
     if (effectiveMode == 'hourly') {
+      // Declared holidays (like Holi) & weekly paid offs auto-credit 1 shift of hours
       final creditedNonWorkHours =
           (totalPaidOffs + approvedLeaves) * standardShiftHours;
       final totalHourlyBaseHours =
           regularWorkedHours + shopOverrideCreditHours + creditedNonWorkHours;
-      earnedBasePay =
-          double.parse((totalHourlyBaseHours * hourlyBaseRate).toStringAsFixed(0));
+      exactBasePay = totalHourlyBaseHours * hourlyBaseRate;
     } else {
-      final liveTodayPartialPay =
-          includeLiveTodayShift ? (liveUncompletedTodayHours * hourlyBaseRate) : 0.0;
-      earnedBasePay = double.parse(
-          ((payableDays * perDayRate) + liveTodayPartialPay).toStringAsFixed(0));
+      exactBasePay = payableDays * perDayRate;
       final combinedShortfallMins = totalLateMins + totalEarlyMins;
       chargeableShortfallMins =
           (combinedShortfallMins - emp.monthlyGraceMinutes).clamp(0, 100000);
       final perMinuteRate = hourlyBaseRate / 60.0;
-      shortfallPenalty = double.parse(
-          (chargeableShortfallMins * perMinuteRate).toStringAsFixed(0));
+      exactShortfallPenalty = chargeableShortfallMins * perMinuteRate;
     }
 
     final effectiveExtraRate =
         (emp.otHourlyRate > 0 ? emp.otHourlyRate : hourlyBaseRate) *
             emp.extraPayDayMultiplier;
-    final weeklyOffExtraPay = double.parse(
-        (weeklyOffExtraHours * effectiveExtraRate).toStringAsFixed(0));
-    final overtimePay = double.parse(
-        ((totalOtMins / 60.0) * emp.otHourlyRate).toStringAsFixed(0));
+    final exactWeeklyOffExtraPay = weeklyOffExtraHours * effectiveExtraRate;
+    final exactOvertimePay = (totalOtMins / 60.0) * emp.otHourlyRate;
 
     double bonusTotal = 0.0;
     double advanceTotal = 0.0;
@@ -536,14 +574,20 @@ class PayrollService {
       }
     }
 
-    final netPayable = double.parse((earnedBasePay +
+    // Single final round to prevent per-day rounding drift
+    final earnedBasePay = exactBasePay.roundToDouble();
+    final weeklyOffExtraPay = exactWeeklyOffExtraPay.roundToDouble();
+    final overtimePay = exactOvertimePay.roundToDouble();
+    final shortfallPenalty = exactShortfallPenalty.roundToDouble();
+
+    final netPayable = (earnedBasePay +
             weeklyOffExtraPay +
             overtimePay +
             bonusTotal -
             shortfallPenalty -
             advanceTotal -
             deductionTotal)
-        .toStringAsFixed(0));
+        .roundToDouble();
 
     return MonthlyPayslipSummary(
       uid: emp.uid,
@@ -652,7 +696,8 @@ class PayrollService {
                   fontSize: 8.5,
                   color: PdfColors.white,
                 ),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.teal800),
+                headerDecoration:
+                    const pw.BoxDecoration(color: PdfColors.teal800),
                 cellStyle: const pw.TextStyle(fontSize: 8.5),
                 headers: const [
                   'Staff Name',
