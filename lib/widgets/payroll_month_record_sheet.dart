@@ -118,11 +118,12 @@ class PayrollMonthRecordSheet {
   }
 
   static bool _hasLoanActivityInMonth({
+    required bool isAdmin,
     required AdvanceLoanModel? loan,
     required String monthKey,
     required List<LoanMonthEntry> ledger,
   }) {
-    if (loan == null) return false;
+    if (!isAdmin || loan == null) return false;
     for (final e in ledger) {
       if (e.monthKey == monthKey) {
         final hadOps = e.topUpAdded > 0 ||
@@ -349,6 +350,7 @@ class PayrollMonthRecordSheet {
     required VoidCallback onAddEntry,
     required void Function(String msg, {bool isError}) onToast,
   }) {
+    final visibleLoan = isAdmin ? activeLoan : null;
     final sortedAtt = [...empAttendance]
       ..sort((a, b) => b.date.compareTo(a.date));
 
@@ -380,9 +382,9 @@ class PayrollMonthRecordSheet {
                 : _teal;
 
     double currentMonthLoanDeduction = 0.0;
-    if (activeLoan != null) {
+    if (visibleLoan != null) {
       final expectedTxId =
-          PayrollService.loanRecoveryTxId(activeLoan.loanId, monthKey);
+          PayrollService.loanRecoveryTxId(visibleLoan.loanId, monthKey);
       for (final t in empTransactions) {
         if (t.txId == expectedTxId) {
           currentMonthLoanDeduction = t.amount;
@@ -401,14 +403,15 @@ class PayrollMonthRecordSheet {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => StreamBuilder<List<LoanMonthEntry>>(
-        stream: activeLoan != null
-            ? payrollService.streamLoanLedger(store.storeId, activeLoan.loanId)
+        stream: visibleLoan != null
+            ? payrollService.streamLoanLedger(store.storeId, visibleLoan.loanId)
             : const Stream.empty(),
         initialData: const <LoanMonthEntry>[],
         builder: (ctx, ledgerSnap) {
           final ledger = ledgerSnap.data ?? const <LoanMonthEntry>[];
           final showLoanWindow = _hasLoanActivityInMonth(
-            loan: activeLoan,
+            isAdmin: isAdmin,
+            loan: visibleLoan,
             monthKey: monthKey,
             ledger: ledger,
           );
@@ -627,7 +630,7 @@ class PayrollMonthRecordSheet {
                             slip: slip,
                             monthKey: monthKey,
                             isMonthLocked: isMonthLocked,
-                            activeLoan: showLoanWindow ? activeLoan : null,
+                            activeLoan: showLoanWindow ? visibleLoan : null,
                             ledger: ledger,
                             preLoanNetSalary: preLoanNetSalary,
                             currentMonthLoanDeduction:
@@ -641,12 +644,12 @@ class PayrollMonthRecordSheet {
                             onAddEntry: onAddEntry,
                             onToast: onToast,
                           ),
-                          if (showLoanWindow && activeLoan != null)
+                          if (showLoanWindow && visibleLoan != null)
                             _LoanLedgerTab(
                               scrollCtrl: scrollCtrl,
                               store: store,
                               payrollService: payrollService,
-                              loan: activeLoan,
+                              loan: visibleLoan,
                               ledger: ledger,
                               monthKey: monthKey,
                               isMonthLocked: isMonthLocked,
@@ -778,7 +781,7 @@ class _PayslipTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        if (activeLoan != null)
+        if (isAdmin && activeLoan != null)
           Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
@@ -816,7 +819,7 @@ class _PayslipTab extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (isAdmin && !isMonthLocked) ...[
+                if (!isMonthLocked) ...[
                   const SizedBox(width: 8),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: _navy),
@@ -969,7 +972,7 @@ class _PayslipTab extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (isLinkedLoan)
+                        if (isAdmin && isLinkedLoan)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
@@ -989,7 +992,7 @@ class _PayslipTab extends StatelessWidget {
                       ],
                     ),
                     subtitle: Text(
-                      '${tx.date}${tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
+                      '${tx.date}${!isLinkedLoan && tx.remarks.isNotEmpty ? " • ${tx.remarks}" : ""}',
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     trailing: (canLogTx && !isMonthLocked && !isLinkedLoan)
