@@ -5,6 +5,7 @@ import '../models/payroll_models.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import '../services/attendance_service.dart';
+import '../services/locale_service.dart';
 import '../services/payroll_service.dart';
 import '../services/store_service.dart';
 
@@ -34,9 +35,8 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
 
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   bool _revealAmounts = false;
-  bool _hindiMode = false;
 
-  String _tr(String en, String hi) => _hindiMode ? hi : en;
+  String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
   void _changeMonth(int delta) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
@@ -202,474 +202,490 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
     final isCurrentMonth =
         _selectedMonth.year == now.year && _selectedMonth.month == now.month;
 
-    return StreamBuilder<List<ShiftModel>>(
-      stream: _storeService.streamShifts(widget.store.storeId),
-      builder: (context, shiftSnap) {
-        final shifts = shiftSnap.data ?? const <ShiftModel>[];
-        ShiftModel? myShift;
-        for (final s in shifts) {
-          if (s.shiftId == widget.employee.shiftId) {
-            myShift = s;
-            break;
-          }
-        }
-        myShift ??= shifts.isNotEmpty ? shifts.first : null;
+    return ValueListenableBuilder<Locale>(
+      valueListenable: appLocaleController,
+      builder: (context, locale, _) {
+        return StreamBuilder<List<ShiftModel>>(
+          stream: _storeService.streamShifts(widget.store.storeId),
+          builder: (context, shiftSnap) {
+            final shifts = shiftSnap.data ?? const <ShiftModel>[];
+            ShiftModel? myShift;
+            for (final s in shifts) {
+              if (s.shiftId == widget.employee.shiftId) {
+                myShift = s;
+                break;
+              }
+            }
+            myShift ??= shifts.isNotEmpty ? shifts.first : null;
 
-        return StreamBuilder<LockedSlipMap>(
-          stream: _payrollService.streamLockedMonthSnapshots(
-            widget.store.storeId,
-            monthKey,
-          ),
-          builder: (context, lockSnap) {
-            final lockedMap =
-                lockSnap.data ?? const <String, MonthlyPayslipSummary>{};
-            final isMonthLocked = lockedMap.isNotEmpty;
-
-            return StreamBuilder<List<AttendanceModel>>(
-              stream: _payrollService.streamMonthlyAttendance(
+            return StreamBuilder<LockedSlipMap>(
+              stream: _payrollService.streamLockedMonthSnapshots(
                 widget.store.storeId,
                 monthKey,
               ),
-              builder: (context, attSnap) {
-                final myAtt = (attSnap.data ?? const <AttendanceModel>[])
-                    .where((a) => a.uid == widget.employee.uid)
-                    .toList()
-                  ..sort((a, b) => b.date.compareTo(a.date));
+              builder: (context, lockSnap) {
+                final lockedMap =
+                    lockSnap.data ?? const <String, MonthlyPayslipSummary>{};
+                final isMonthLocked = lockedMap.isNotEmpty;
 
-                return StreamBuilder<DayOverrideMap>(
-                  stream: _payrollService.streamMonthlyDayOverrides(
+                return StreamBuilder<List<AttendanceModel>>(
+                  stream: _payrollService.streamMonthlyAttendance(
                     widget.store.storeId,
                     monthKey,
                   ),
-                  builder: (context, ovSnap) {
-                    final overrides =
-                        ovSnap.data ?? const <String, Map<String, dynamic>>{};
+                  builder: (context, attSnap) {
+                    final myAtt = (attSnap.data ?? const <AttendanceModel>[])
+                        .where((a) => a.uid == widget.employee.uid)
+                        .toList()
+                      ..sort((a, b) => b.date.compareTo(a.date));
 
-                    return StreamBuilder<List<StaffTransactionModel>>(
-                      stream: _payrollService.streamMonthlyTransactions(
+                    return StreamBuilder<DayOverrideMap>(
+                      stream: _payrollService.streamMonthlyDayOverrides(
                         widget.store.storeId,
                         monthKey,
                       ),
-                      builder: (context, txSnap) {
-                        final myTx =
-                            (txSnap.data ?? const <StaffTransactionModel>[])
-                                .where((t) => t.uid == widget.employee.uid)
-                                .toList();
+                      builder: (context, ovSnap) {
+                        final overrides = ovSnap.data ??
+                            const <String, Map<String, dynamic>>{};
 
-                        final slip = lockedMap[widget.employee.uid] ??
-                            _payrollService.calculateEmployeePayroll(
-                              store: widget.store,
-                              emp: widget.employee,
-                              shift: myShift,
-                              monthKey: monthKey,
-                              allAttendance: myAtt,
-                              allTransactions: myTx,
-                              dayOverrides: overrides,
-                              isMonthLocked: isMonthLocked,
+                        return StreamBuilder<List<StaffTransactionModel>>(
+                          stream: _payrollService.streamMonthlyTransactions(
+                            widget.store.storeId,
+                            monthKey,
+                          ),
+                          builder: (context, txSnap) {
+                            final myTx =
+                                (txSnap.data ?? const <StaffTransactionModel>[])
+                                    .where((t) => t.uid == widget.employee.uid)
+                                    .toList();
+
+                            final slip = lockedMap[widget.employee.uid] ??
+                                _payrollService.calculateEmployeePayroll(
+                                  store: widget.store,
+                                  emp: widget.employee,
+                                  shift: myShift,
+                                  monthKey: monthKey,
+                                  allAttendance: myAtt,
+                                  allTransactions: myTx,
+                                  dayOverrides: overrides,
+                                  isMonthLocked: isMonthLocked,
+                                );
+
+                            final lateCount =
+                                myAtt.where((a) => a.lateMinutes > 0).length;
+                            final lateMinsTotal = myAtt.fold<int>(
+                              0,
+                              (sum, a) => sum + a.lateMinutes,
+                            );
+                            final earlyCount = myAtt
+                                .where((a) => a.earlyLeaveMinutes > 0)
+                                .length;
+                            final earlyMinsTotal = myAtt.fold<int>(
+                              0,
+                              (sum, a) => sum + a.earlyLeaveMinutes,
+                            );
+                            final breakMinsTotal = myAtt.fold<int>(
+                              0,
+                              (sum, a) => sum + a.breakMinutes,
                             );
 
-                        final lateCount =
-                            myAtt.where((a) => a.lateMinutes > 0).length;
-                        final lateMinsTotal = myAtt.fold<int>(
-                          0,
-                          (sum, a) => sum + a.lateMinutes,
-                        );
-                        final earlyCount =
-                            myAtt.where((a) => a.earlyLeaveMinutes > 0).length;
-                        final earlyMinsTotal = myAtt.fold<int>(
-                          0,
-                          (sum, a) => sum + a.earlyLeaveMinutes,
-                        );
-                        final breakMinsTotal = myAtt.fold<int>(
-                          0,
-                          (sum, a) => sum + a.breakMinutes,
-                        );
+                            final attendedEquivalent =
+                                slip.presentDays + (slip.halfDays * 0.5);
+                            final minDays = widget.store.minDaysForFullGracePool
+                                .clamp(1, 31);
+                            final isPoolUnlocked =
+                                attendedEquivalent >= minDays;
+                            final daysRemaining = (minDays - attendedEquivalent)
+                                .clamp(0.0, 31.0);
+                            final graceUsed = lateMinsTotal +
+                                earlyMinsTotal +
+                                breakMinsTotal;
+                            final graceLimit = slip.graceMinutesAllowed;
+                            final graceLeft =
+                                (graceLimit - graceUsed).clamp(0, graceLimit);
+                            final graceProgress = graceLimit > 0
+                                ? (graceUsed / graceLimit).clamp(0.0, 1.0)
+                                : 0.0;
 
-                        final attendedEquivalent =
-                            slip.presentDays + (slip.halfDays * 0.5);
-                        final minDays =
-                            widget.store.minDaysForFullGracePool.clamp(1, 31);
-                        final isPoolUnlocked = attendedEquivalent >= minDays;
-                        final daysRemaining =
-                            (minDays - attendedEquivalent).clamp(0.0, 31.0);
-                        final graceUsed =
-                            lateMinsTotal + earlyMinsTotal + breakMinsTotal;
-                        final graceLimit = slip.graceMinutesAllowed;
-                        final graceLeft =
-                            (graceLimit - graceUsed).clamp(0, graceLimit);
-                        final graceProgress = graceLimit > 0
-                            ? (graceUsed / graceLimit).clamp(0.0, 1.0)
-                            : 0.0;
-
-                        return ListView(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: _surfaceBorder),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _teal.withValues(alpha: 0.06),
-                                    blurRadius: 16,
-                                    offset: const Offset(0, 6),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        10, 14, 10, 16),
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [_teal, _navy],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
+                            return ListView(
+                              padding:
+                                  const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(color: _surfaceBorder),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: _teal.withValues(alpha: 0.06),
+                                        blurRadius: 16,
+                                        offset: const Offset(0, 6),
                                       ),
-                                      borderRadius: BorderRadius.vertical(
-                                        top: Radius.circular(17),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.chevron_left_rounded,
-                                            color: Colors.white,
-                                          ),
-                                          onPressed: () => _changeMonth(-1),
-                                        ),
-                                        Expanded(
-                                          child: Column(
-                                            children: [
-                                              Text(
-                                                '${widget.employee.fullName} • $monthKey',
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                '@${widget.employee.username} • ${widget.appVersion}',
-                                                style: const TextStyle(
-                                                  color: Colors.white70,
-                                                  fontSize: 11.5,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: Icon(
-                                            Icons.chevron_right_rounded,
-                                            color: isCurrentMonth
-                                                ? Colors.white30
-                                                : Colors.white,
-                                          ),
-                                          onPressed: isCurrentMonth
-                                              ? null
-                                              : () => _changeMonth(1),
-                                        ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Row(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            10, 14, 10, 16),
+                                        decoration: const BoxDecoration(
+                                          gradient: LinearGradient(
+                                            colors: [_teal, _navy],
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                          ),
+                                          borderRadius: BorderRadius.vertical(
+                                            top: Radius.circular(17),
+                                          ),
+                                        ),
+                                        child: Row(
                                           children: [
-                                            OutlinedButton.icon(
-                                              onPressed: () => setState(
-                                                () => _hindiMode = !_hindiMode,
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.chevron_left_rounded,
+                                                color: Colors.white,
                                               ),
-                                              icon: const Icon(
-                                                  Icons.translate_rounded,
-                                                  size: 16),
-                                              label: Text(_hindiMode
-                                                  ? 'English'
-                                                  : 'हिंदी'),
+                                              onPressed: () => _changeMonth(-1),
                                             ),
-                                            const SizedBox(width: 8),
-                                            TextButton.icon(
-                                              onPressed: _showCapsuleGuideSheet,
-                                              icon: const Icon(
-                                                  Icons.help_outline_rounded,
-                                                  size: 18),
-                                              label: Text(_tr(
-                                                  'What do P / Off / Net mean?',
-                                                  'P / Off / Net का मतलब')),
+                                            Expanded(
+                                              child: Column(
+                                                children: [
+                                                  Text(
+                                                    '${widget.employee.fullName} • $monthKey',
+                                                    textAlign: TextAlign.center,
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    '@${widget.employee.username} • ${widget.appVersion}',
+                                                    style: const TextStyle(
+                                                      color: Colors.white70,
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: Icon(
+                                                Icons.chevron_right_rounded,
+                                                color: isCurrentMonth
+                                                    ? Colors.white30
+                                                    : Colors.white,
+                                              ),
+                                              onPressed: isCurrentMonth
+                                                  ? null
+                                                  : () => _changeMonth(1),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 8),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 6,
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
                                           children: [
-                                            _countPill(
-                                              'P: ${slip.presentDays}',
-                                              const Color(0xFF0F766E),
-                                              const Color(0xFFCCFBF1),
-                                            ),
-                                            _countPill(
-                                              'H: ${slip.halfDays}',
-                                              const Color(0xFFB45309),
-                                              const Color(0xFFFEF3C7),
-                                            ),
-                                            _countPill(
-                                              'Off: ${slip.paidOffDays}',
-                                              const Color(0xFF1D4ED8),
-                                              const Color(0xFFDBEAFE),
-                                            ),
-                                            _countPill(
-                                              'Ab: ${slip.absentDays}',
-                                              const Color(0xFFB91C1C),
-                                              const Color(0xFFFEE2E2),
-                                            ),
-                                            _countPill(
-                                              'Net: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                                              _navy,
-                                              const Color(0xFFE8EEF5),
-                                            ),
-                                            _countPill(
-                                              '${_tr("Late In", "देर से आए")}: ${lateCount}x • ${lateMinsTotal}m',
-                                              const Color(0xFFB45309),
-                                              const Color(0xFFFEF3C7),
-                                            ),
-                                            _countPill(
-                                              '${_tr("Early Out", "जल्दी गए")}: ${earlyCount}x • ${earlyMinsTotal}m',
-                                              const Color(0xFFB91C1C),
-                                              const Color(0xFFFEE2E2),
-                                            ),
-                                            _countPill(
-                                              'OT: ${slip.totalOvertimeMinutes}m',
-                                              const Color(0xFF6D28D9),
-                                              const Color(0xFFEDE9FE),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFFFBEB),
-                                            borderRadius:
-                                                BorderRadius.circular(14),
-                                            border: Border.all(
-                                              color: const Color(0xFFFCD34D),
-                                            ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                isPoolUnlocked
-                                                    ? _tr(
-                                                        'Grace Pool: ${graceLeft}m left of ${graceLimit}m',
-                                                        'ग्रेस पूल: ${graceLimit}m में से ${graceLeft}m बाक़ी',
-                                                      )
-                                                    : _tr(
-                                                        'Work ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} more days to unlock ${graceLimit}m grace pool',
-                                                        '${graceLimit}m ग्रेस पूल के लिए ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} दिन और काम करें',
-                                                      ),
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 13,
-                                                  color: Color(0xFF78350F),
-                                                ),
+                                            Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: TextButton.icon(
+                                                onPressed:
+                                                    _showCapsuleGuideSheet,
+                                                icon: const Icon(
+                                                    Icons.help_outline_rounded,
+                                                    size: 18),
+                                                label: Text(_tr(
+                                                    'What do P / Off / Net mean?',
+                                                    'P / Off / Net का मतलब')),
                                               ),
-                                              const SizedBox(height: 6),
-                                              ClipRRect(
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 6,
+                                              children: [
+                                                _countPill(
+                                                  'P: ${slip.presentDays}',
+                                                  const Color(0xFF0F766E),
+                                                  const Color(0xFFCCFBF1),
+                                                ),
+                                                _countPill(
+                                                  'H: ${slip.halfDays}',
+                                                  const Color(0xFFB45309),
+                                                  const Color(0xFFFEF3C7),
+                                                ),
+                                                _countPill(
+                                                  'Off: ${slip.paidOffDays}',
+                                                  const Color(0xFF1D4ED8),
+                                                  const Color(0xFFDBEAFE),
+                                                ),
+                                                _countPill(
+                                                  'Ab: ${slip.absentDays}',
+                                                  const Color(0xFFB91C1C),
+                                                  const Color(0xFFFEE2E2),
+                                                ),
+                                                _countPill(
+                                                  'Net: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
+                                                  _navy,
+                                                  const Color(0xFFE8EEF5),
+                                                ),
+                                                _countPill(
+                                                  '${_tr("Late In", "देर से आए")}: ${lateCount}x • ${lateMinsTotal}m',
+                                                  const Color(0xFFB45309),
+                                                  const Color(0xFFFEF3C7),
+                                                ),
+                                                _countPill(
+                                                  '${_tr("Early Out", "जल्दी गए")}: ${earlyCount}x • ${earlyMinsTotal}m',
+                                                  const Color(0xFFB91C1C),
+                                                  const Color(0xFFFEE2E2),
+                                                ),
+                                                _countPill(
+                                                  'OT: ${slip.totalOvertimeMinutes}m',
+                                                  const Color(0xFF6D28D9),
+                                                  const Color(0xFFEDE9FE),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Container(
+                                              padding: const EdgeInsets.all(12),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFFFBEB),
                                                 borderRadius:
-                                                    BorderRadius.circular(99),
-                                                child: LinearProgressIndicator(
-                                                  value: isPoolUnlocked
-                                                      ? graceProgress
-                                                      : (attendedEquivalent /
-                                                              minDays)
-                                                          .clamp(0.0, 1.0),
-                                                  minHeight: 7,
-                                                  backgroundColor:
-                                                      const Color(0xFFE5E7EB),
-                                                  valueColor:
-                                                      const AlwaysStoppedAnimation<
-                                                          Color>(
-                                                    Color(0xFFD97706),
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xFFFCD34D),
+                                                ),
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    isPoolUnlocked
+                                                        ? _tr(
+                                                            'Grace Pool: ${graceLeft}m left of ${graceLimit}m',
+                                                            'ग्रेस पूल: ${graceLimit}m में से ${graceLeft}m बाक़ी',
+                                                          )
+                                                        : _tr(
+                                                            'Work ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} more days to unlock ${graceLimit}m grace pool',
+                                                            '${graceLimit}m ग्रेस पूल के लिए ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} दिन और काम करें',
+                                                          ),
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 13,
+                                                      color: Color(0xFF78350F),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            99),
+                                                    child:
+                                                        LinearProgressIndicator(
+                                                      value: isPoolUnlocked
+                                                          ? graceProgress
+                                                          : (attendedEquivalent /
+                                                                  minDays)
+                                                              .clamp(0.0, 1.0),
+                                                      minHeight: 7,
+                                                      backgroundColor:
+                                                          const Color(
+                                                              0xFFE5E7EB),
+                                                      valueColor:
+                                                          const AlwaysStoppedAnimation<
+                                                              Color>(
+                                                        Color(0xFFD97706),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  Text(
+                                                    '${_tr("Grace Used", "उपयोग किए गए ग्रेस मिनट")}: ${graceUsed}m (Late ${lateMinsTotal}m + Early ${earlyMinsTotal}m + Break ${breakMinsTotal}m)',
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: Color(0xFF78350F),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${_tr("Net Payable", "कुल देय")}: ${_maskMoney(slip.netPayable)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: _navy,
+                                                    ),
                                                   ),
                                                 ),
+                                                TextButton.icon(
+                                                  onPressed: () => setState(
+                                                      () => _revealAmounts =
+                                                          !_revealAmounts),
+                                                  icon: Icon(
+                                                    _revealAmounts
+                                                        ? Icons
+                                                            .visibility_off_rounded
+                                                        : Icons
+                                                            .visibility_rounded,
+                                                    size: 18,
+                                                  ),
+                                                  label: Text(
+                                                    _revealAmounts
+                                                        ? _tr('Hide', 'छुपाएं')
+                                                        : _tr('Show', 'दिखाएं'),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed: () => _payrollService
+                                                  .printOrDownloadPayslipPdf(
+                                                store: widget.store,
+                                                slip: slip,
+                                                empTransactions: myTx,
                                               ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                '${_tr("Grace Used", "उपयोग किए गए ग्रेस मिनट")}: ${graceUsed}m (Late ${lateMinsTotal}m + Early ${earlyMinsTotal}m + Break ${breakMinsTotal}m)',
+                                              icon: const Icon(Icons
+                                                  .picture_as_pdf_rounded),
+                                              label: Text(
+                                                _tr('Download PDF Payslip',
+                                                    'PDF पे-स्लिप डाउनलोड करें'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _tr('Daily Attendance Log',
+                                      'रोज़ाना हाज़िरी रिकॉर्ड'),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: _navy,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                if (myAtt.isEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: _surfaceBorder),
+                                    ),
+                                    child: Text(
+                                      _tr('No attendance records for this month yet.',
+                                          'इस महीने अभी कोई हाज़िरी नहीं है।'),
+                                      style: const TextStyle(
+                                          color: Colors.black54),
+                                    ),
+                                  )
+                                else
+                                  for (final a in myAtt) ...[
+                                    Builder(
+                                      builder: (context) {
+                                        final stColor = _statusColor(a.status);
+                                        final prettyDate = AttendanceService
+                                            .formatDateKeyWithDay(a.date)
+                                            .replaceFirst(',', ', ');
+                                        return Container(
+                                          margin:
+                                              const EdgeInsets.only(bottom: 8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border(
+                                              left: BorderSide(
+                                                  color: stColor, width: 4),
+                                              top: const BorderSide(
+                                                  color: _surfaceBorder),
+                                              right: const BorderSide(
+                                                  color: _surfaceBorder),
+                                              bottom: const BorderSide(
+                                                  color: _surfaceBorder),
+                                            ),
+                                          ),
+                                          child: ListTile(
+                                            dense: true,
+                                            title: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    prettyDate,
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: stColor.withValues(
+                                                        alpha: 0.14),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            99),
+                                                  ),
+                                                  child: Text(
+                                                    _friendlyStatusLabel(
+                                                        a.status),
+                                                    style: TextStyle(
+                                                      color: stColor,
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            subtitle: Padding(
+                                              padding:
+                                                  const EdgeInsets.only(top: 4),
+                                              child: Text(
+                                                _formatAttendanceDetail(a),
                                                 style: const TextStyle(
                                                   fontSize: 11.5,
-                                                  color: Color(0xFF78350F),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                '${_tr("Net Payable", "कुल देय")}: ${_maskMoney(slip.netPayable)}',
-                                                style: const TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: _navy,
+                                                  height: 1.35,
                                                 ),
                                               ),
                                             ),
-                                            TextButton.icon(
-                                              onPressed: () => setState(() =>
-                                                  _revealAmounts =
-                                                      !_revealAmounts),
-                                              icon: Icon(
-                                                _revealAmounts
-                                                    ? Icons.visibility_off_rounded
-                                                    : Icons.visibility_rounded,
-                                                size: 18,
-                                              ),
-                                              label: Text(
-                                                _revealAmounts
-                                                    ? _tr('Hide', 'छुपाएं')
-                                                    : _tr('Show', 'दिखाएं'),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        OutlinedButton.icon(
-                                          onPressed: () => _payrollService
-                                              .printOrDownloadPayslipPdf(
-                                            store: widget.store,
-                                            slip: slip,
-                                            empTransactions: myTx,
                                           ),
-                                          icon: const Icon(
-                                              Icons.picture_as_pdf_rounded),
-                                          label: Text(
-                                            _tr('Download PDF Payslip',
-                                                'PDF पे-स्लिप डाउनलोड करें'),
-                                          ),
-                                        ),
-                                      ],
+                                        );
+                                      },
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              _tr('Daily Attendance Log', 'रोज़ाना हाज़िरी रिकॉर्ड'),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: _navy,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            if (myAtt.isEmpty)
-                              Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: _surfaceBorder),
-                                ),
-                                child: Text(
-                                  _tr('No attendance records for this month yet.',
-                                      'इस महीने अभी कोई हाज़िरी नहीं है।'),
-                                  style: const TextStyle(color: Colors.black54),
-                                ),
-                              )
-                            else
-                              for (final a in myAtt) ...[
-                                Builder(
-                                  builder: (context) {
-                                    final stColor = _statusColor(a.status);
-                                    final prettyDate = AttendanceService
-                                        .formatDateKeyWithDay(a.date)
-                                        .replaceFirst(',', ', ');
-                                    return Container(
-                                      margin: const EdgeInsets.only(bottom: 8),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border(
-                                          left: BorderSide(
-                                              color: stColor, width: 4),
-                                          top: const BorderSide(
-                                              color: _surfaceBorder),
-                                          right: const BorderSide(
-                                              color: _surfaceBorder),
-                                          bottom: const BorderSide(
-                                              color: _surfaceBorder),
-                                        ),
-                                      ),
-                                      child: ListTile(
-                                        dense: true,
-                                        title: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                prettyDate,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 2,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    stColor.withValues(alpha: 0.14),
-                                                borderRadius:
-                                                    BorderRadius.circular(99),
-                                              ),
-                                              child: Text(
-                                                _friendlyStatusLabel(a.status),
-                                                style: TextStyle(
-                                                  color: stColor,
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        subtitle: Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 4),
-                                          child: Text(
-                                            _formatAttendanceDetail(a),
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              height: 1.35,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
+                                  ],
                               ],
-                          ],
+                            );
+                          },
                         );
                       },
                     );
