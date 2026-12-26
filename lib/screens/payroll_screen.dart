@@ -194,13 +194,25 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                   builder: (context, loanSnap) {
                                     final loans = loanSnap.data ??
                                         const <AdvanceLoanModel>[];
+                                    final sortedLoans = [...loans]
+                                      ..sort((a, b) =>
+                                          b.issueDate.compareTo(a.issueDate));
                                     final loanByUid =
-                                        <String, AdvanceLoanModel>{
-                                      for (final l in loans)
-                                        if (!loanByUidContainsOpenOrNewer(
-                                            l, monthKey))
-                                          l.uid: l,
-                                    };
+                                        <String, AdvanceLoanModel>{};
+                                    for (final l in sortedLoans) {
+                                      if (l.issueMonthKey.isNotEmpty &&
+                                          l.issueMonthKey.compareTo(monthKey) >
+                                              0) {
+                                        continue;
+                                      }
+                                      final existing = loanByUid[l.uid];
+                                      if (existing == null) {
+                                        loanByUid[l.uid] = l;
+                                      } else if (existing.status == 'closed' &&
+                                          l.status != 'closed') {
+                                        loanByUid[l.uid] = l;
+                                      }
+                                    }
 
                                     final slips = <MonthlyPayslipSummary>[];
                                     for (final emp in employees) {
@@ -1108,12 +1120,5 @@ class _PayrollScreenState extends State<PayrollScreen> {
         );
       },
     );
-  }
-
-  bool loanByUidContainsOpenOrNewer(AdvanceLoanModel l, String monthKey) {
-    if (l.issueMonthKey.isNotEmpty && l.issueMonthKey.compareTo(monthKey) > 0) {
-      return true;
-    }
-    return false;
   }
 }
