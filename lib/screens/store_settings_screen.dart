@@ -7,7 +7,7 @@ import '../services/attendance_service.dart';
 import '../services/locale_service.dart';
 import '../services/store_service.dart';
 import '../services/web_download.dart';
-import '../widgets/holiday_calendar_card.dart';
+import '../widgets/store_settings_sheets.dart';
 
 class StoreSettingsScreen extends StatefulWidget {
   final StoreModel store;
@@ -30,17 +30,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
 
   final StoreService _storeService = StoreService();
 
-  late TextEditingController _nameCtrl;
-  late TextEditingController _addressCtrl;
-  late TextEditingController _latCtrl;
-  late TextEditingController _lngCtrl;
-  late TextEditingController _radiusCtrl;
-  late TextEditingController _otBufferCtrl;
-  late TextEditingController _graceCtrl;
-  late TextEditingController _minDaysGraceCtrl;
-  late TextEditingController _streakDaysCtrl;
-  late TextEditingController _rewardValCtrl;
-  late TextEditingController _extraMultCtrl;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _latCtrl;
+  late final TextEditingController _lngCtrl;
+  late final TextEditingController _radiusCtrl;
+  late final TextEditingController _otBufferCtrl;
+  late final TextEditingController _graceCtrl;
+  late final TextEditingController _minDaysGraceCtrl;
+  late final TextEditingController _streakDaysCtrl;
+  late final TextEditingController _rewardValCtrl;
+  late final TextEditingController _extraMultCtrl;
 
   late String _divisorMode;
   late int _defaultWeeklyOff;
@@ -94,17 +94,21 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _addressCtrl.dispose();
-    _latCtrl.dispose();
-    _lngCtrl.dispose();
-    _radiusCtrl.dispose();
-    _otBufferCtrl.dispose();
-    _graceCtrl.dispose();
-    _minDaysGraceCtrl.dispose();
-    _streakDaysCtrl.dispose();
-    _rewardValCtrl.dispose();
-    _extraMultCtrl.dispose();
+    for (final c in [
+      _nameCtrl,
+      _addressCtrl,
+      _latCtrl,
+      _lngCtrl,
+      _radiusCtrl,
+      _otBufferCtrl,
+      _graceCtrl,
+      _minDaysGraceCtrl,
+      _streakDaysCtrl,
+      _rewardValCtrl,
+      _extraMultCtrl,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -117,19 +121,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         backgroundColor: isError ? Colors.red.shade700 : _teal,
         behavior: SnackBarBehavior.floating,
       ),
-    );
-  }
-
-  Future<TimeOfDay?> _pickTime24(BuildContext ctx, TimeOfDay initial) {
-    return showTimePicker(
-      context: ctx,
-      initialTime: initial,
-      builder: (context, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
     );
   }
 
@@ -150,11 +141,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       }
 
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
       );
-
       setState(() {
         _latCtrl.text = pos.latitude.toStringAsFixed(6);
         _lngCtrl.text = pos.longitude.toStringAsFixed(6);
@@ -172,13 +160,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   Future<void> _saveSettings() async {
     if (!widget.isAdmin || _saving) return;
     setState(() => _saving = true);
-
     try {
-      final streakDays =
-          (int.tryParse(_streakDaysCtrl.text) ?? 7).clamp(1, 31);
-      final rewardVal =
-          (double.tryParse(_rewardValCtrl.text) ?? 30.0).clamp(0.0, 100000.0);
-
       final updated = StoreModel(
         storeId: widget.store.storeId,
         storeCode: widget.store.storeCode,
@@ -204,8 +186,10 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         deductExcessGraceOnLock: _deductExcessGraceOnLock,
         punctualityRewardEnabled: _punctualityEnabled,
         punctualityRewardMode: _punctualityEnabled ? _punctualityMode : 'none',
-        punctualityStreakDays: streakDays,
-        punctualityRewardValue: rewardVal,
+        punctualityStreakDays:
+            (int.tryParse(_streakDaysCtrl.text) ?? 7).clamp(1, 31),
+        punctualityRewardValue:
+            (double.tryParse(_rewardValCtrl.text) ?? 30.0).clamp(0.0, 100000.0),
         extraPayMultiplier:
             (double.tryParse(_extraMultCtrl.text) ?? 1.0).clamp(0.5, 3.0),
         payrollDivisorMode: _divisorMode,
@@ -244,71 +228,6 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     }
   }
 
-  void _openHolidayCalendarSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: const Color(0xFFF6FAF9),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.85,
-        minChildSize: 0.55,
-        maxChildSize: 0.95,
-        builder: (ctx, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  const Icon(Icons.event_note_rounded, color: _teal),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _tr('Holidays & Custom Store Hours',
-                          'छुट्टियां और विशेष समय'),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: _navy,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scrollCtrl,
-                  child: HolidayCalendarCard(store: widget.store),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Locale>(
@@ -316,19 +235,29 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
       builder: (context, locale, _) {
         return Scaffold(
           backgroundColor: Colors.transparent,
-          floatingActionButton: widget.isAdmin
-              ? FloatingActionButton.extended(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  onPressed: _saving ? null : _saveSettings,
-                  icon: const Icon(Icons.save_rounded),
-                  label: Text(_saving
-                      ? _tr('Saving...', 'सेव हो रहा है...')
-                      : _tr('Save Settings', 'सेटिंग्स सेव करें')),
+          bottomNavigationBar: widget.isAdmin
+              ? SafeArea(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      border: Border(top: BorderSide(color: _surfaceBorder)),
+                    ),
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _saveSettings,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                      ),
+                      icon: const Icon(Icons.save_rounded),
+                      label: Text(_saving
+                          ? _tr('Saving...', 'सेव हो रहा है...')
+                          : _tr('Save Settings', 'सेटिंग्स सेव करें')),
+                    ),
+                  ),
                 )
               : null,
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
             children: [
               _buildHeroBanner(),
               const SizedBox(height: 12),
@@ -432,7 +361,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _divisorMode,
+                          initialValue: _divisorMode,
                           decoration: InputDecoration(
                             labelText: _tr('Salary Divisor Formula',
                                 'वेतन विभाजक सूत्र'),
@@ -466,7 +395,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          value: _defaultWeeklyOff,
+                          initialValue: _defaultWeeklyOff,
                           decoration: InputDecoration(
                             labelText: _tr('Default Weekly Off',
                                 'साप्ताहिक छुट्टी'),
@@ -537,7 +466,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   if (_punctualityEnabled) ...[
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      value: _punctualityMode,
+                      initialValue: _punctualityMode,
                       decoration: const InputDecoration(
                         labelText: 'Milestone Reward Type',
                         border: OutlineInputBorder(),
@@ -598,46 +527,41 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     ),
                   ],
                   const Divider(height: 18),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: _teal,
-                    title: Text(_tr('Show Earnings Watch to Employees',
-                        'कर्मचारियों को वेतन सारांश दिखाएं')),
-                    value: _showEarningsToEmployees,
-                    onChanged: widget.isAdmin
-                        ? (v) => setState(() => _showEarningsToEmployees = v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: _teal,
-                    title: Text(_tr('Require Approval for Overtime',
-                        'ओवरटाइम के लिए मंज़ूरी ज़रूरी')),
-                    value: _requireOtApproval,
-                    onChanged: widget.isAdmin
-                        ? (v) => setState(() => _requireOtApproval = v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: _teal,
-                    title: Text(_tr('Allow Managers to Log Advances & Bonuses',
-                        'मैनेजर को एडवांस/बोनस दर्ज करने दें')),
-                    value: _allowMgrTx,
-                    onChanged: widget.isAdmin
-                        ? (v) => setState(() => _allowMgrTx = v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: _teal,
-                    title: Text(_tr('Allow Managers to Edit Staff Punches',
-                        'मैनेजर को हाज़िरी बदलने दें')),
-                    value: _allowMgrEdits,
-                    onChanged: widget.isAdmin
-                        ? (v) => setState(() => _allowMgrEdits = v)
-                        : null,
-                  ),
+                  for (final item in [
+                    (
+                      title: _tr('Show Earnings Watch to Employees',
+                          'कर्मचारियों को वेतन सारांश दिखाएं'),
+                      value: _showEarningsToEmployees,
+                      onChanged: (bool v) =>
+                          setState(() => _showEarningsToEmployees = v),
+                    ),
+                    (
+                      title: _tr('Require Approval for Overtime',
+                          'ओवरटाइम के लिए मंज़ूरी ज़रूरी'),
+                      value: _requireOtApproval,
+                      onChanged: (bool v) =>
+                          setState(() => _requireOtApproval = v),
+                    ),
+                    (
+                      title: _tr('Allow Managers to Log Advances & Bonuses',
+                          'मैनेजर को एडवांस/बोनस दर्ज करने दें'),
+                      value: _allowMgrTx,
+                      onChanged: (bool v) => setState(() => _allowMgrTx = v),
+                    ),
+                    (
+                      title: _tr('Allow Managers to Edit Staff Punches',
+                          'मैनेजर को हाज़िरी बदलने दें'),
+                      value: _allowMgrEdits,
+                      onChanged: (bool v) => setState(() => _allowMgrEdits = v),
+                    ),
+                  ])
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      activeTrackColor: _teal,
+                      title: Text(item.title),
+                      value: item.value,
+                      onChanged: widget.isAdmin ? item.onChanged : null,
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -762,11 +686,8 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
               color: Colors.white.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(
-              Icons.storefront_rounded,
-              color: Colors.white,
-              size: 26,
-            ),
+            child: const Icon(Icons.storefront_rounded,
+                color: Colors.white, size: 26),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -776,18 +697,14 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                 Text(
                   widget.store.storeName,
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'Code: ${widget.store.storeCode} • Grace ${widget.store.defaultMonthlyGraceMinutes}m (${widget.store.minDaysForFullGracePool}d min)',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ],
             ),
@@ -829,11 +746,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           style: const TextStyle(fontSize: 12),
         ),
         trailing: FilledButton.tonalIcon(
-          onPressed: _openHolidayCalendarSheet,
+          onPressed: () => StoreSettingsSheets.showHolidayCalendar(
+            context: context,
+            store: widget.store,
+          ),
           icon: const Icon(Icons.open_in_new_rounded, size: 16),
           label: Text(_tr('Open', 'खोलें')),
         ),
-        onTap: _openHolidayCalendarSheet,
+        onTap: () => StoreSettingsSheets.showHolidayCalendar(
+          context: context,
+          store: widget.store,
+        ),
       ),
     );
   }
@@ -849,7 +772,13 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
           accentColor: const Color(0xFF6D28D9),
           trailing: widget.isAdmin
               ? FilledButton.tonalIcon(
-                  onPressed: () => _openShiftDialog(null),
+                  onPressed: () => StoreSettingsSheets.showShiftEditor(
+                    context: context,
+                    store: widget.store,
+                    storeService: _storeService,
+                    existing: null,
+                    onToast: _toast,
+                  ),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: Text(_tr('Add Shift', 'शिफ़्ट जोड़ें')),
                 )
@@ -872,9 +801,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   title: Text(
                     s.name,
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
+                        fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: Text(
                     '${s.formattedWindow} • Full ≥ ${s.minFullDayHours}h • Half ≥ ${s.minHalfDayHours}h • Grace ${s.dailyGraceMinutes}m',
@@ -884,7 +811,13 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       ? IconButton(
                           icon: const Icon(Icons.edit_outlined,
                               size: 20, color: _teal),
-                          onPressed: () => _openShiftDialog(s),
+                          onPressed: () => StoreSettingsSheets.showShiftEditor(
+                            context: context,
+                            store: widget.store,
+                            storeService: _storeService,
+                            existing: s,
+                            onToast: _toast,
+                          ),
                         )
                       : null,
                 ),
@@ -919,257 +852,17 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
             foregroundColor: Colors.red.shade700,
             side: BorderSide(color: Colors.red.shade300),
           ),
-          onPressed: _openResetConfirmDialog,
+          onPressed: () => StoreSettingsSheets.showResetConfirm(
+            context: context,
+            store: widget.store,
+            storeService: _storeService,
+            onToast: _toast,
+          ),
           icon: const Icon(Icons.cleaning_services_rounded, size: 18),
           label: Text(_tr('Reset Test Data for Fresh Launch',
               'नए आरंभ के लिए टेस्ट डेटा मिटाएं')),
         ),
       ],
-    );
-  }
-
-  void _openResetConfirmDialog() {
-    final confirmCtrl = TextEditingController();
-    bool deleteTestUsers = true;
-    bool resetting = false;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Reset Store Data for Fresh Launch?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'This permanently clears all attendance punches, advances/bonuses, shop timing overrides, and locked payroll snapshots.',
-                style: TextStyle(fontSize: 13),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: deleteTestUsers,
-                title: const Text(
-                  'Also delete all TEST staff accounts',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) =>
-                    setDialogState(() => deleteTestUsers = v ?? true),
-              ),
-              TextField(
-                controller: confirmCtrl,
-                onChanged: (_) => setDialogState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Type RESET to confirm',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
-              onPressed: (confirmCtrl.text.trim() != 'RESET' || resetting)
-                  ? null
-                  : () async {
-                      setDialogState(() => resetting = true);
-                      await _storeService.resetStoreDataForGoLive(
-                        storeId: widget.store.storeId,
-                        deleteTestUsers: deleteTestUsers,
-                      );
-                      if (!ctx.mounted) return;
-                      Navigator.of(ctx).pop();
-                      _toast('All test data cleared! Store is ready for Day 1.');
-                    },
-              child: Text(resetting ? 'Resetting...' : 'Wipe & Start Fresh'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _openShiftDialog(ShiftModel? existing) {
-    final nameCtrl =
-        TextEditingController(text: existing?.name ?? 'Morning / Floor Shift');
-    int startH = existing?.startHour ?? 10;
-    int startM = existing?.startMinute ?? 0;
-    int endH = existing?.endHour ?? 21;
-    int endM = existing?.endMinute ?? 0;
-    final graceCtrl = TextEditingController(
-      text: (existing?.dailyGraceMinutes ?? 0).toString(),
-    );
-    final fullHrsCtrl = TextEditingController(
-      text: (existing?.minFullDayHours ?? 9.5).toString(),
-    );
-    final halfHrsCtrl = TextEditingController(
-      text: (existing?.minHalfDayHours ?? 4.5).toString(),
-    );
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final startMins = startH * 60 + startM;
-          int endMins = endH * 60 + endM;
-          if (endMins <= startMins) endMins += 24 * 60;
-          final autoHours =
-              double.parse(((endMins - startMins) / 60.0).toStringAsFixed(2));
-
-          return AlertDialog(
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(existing == null ? 'Add New Shift' : 'Edit Shift'),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(ctx).pop(),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Shift Name',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await _pickTime24(
-                              ctx,
-                              TimeOfDay(hour: startH, minute: startM),
-                            );
-                            if (picked != null) {
-                              setDialogState(() {
-                                startH = picked.hour;
-                                startM = picked.minute;
-                              });
-                            }
-                          },
-                          child: Text(
-                            'Start: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await _pickTime24(
-                              ctx,
-                              TimeOfDay(hour: endH, minute: endM),
-                            );
-                            if (picked != null) {
-                              setDialogState(() {
-                                endH = picked.hour;
-                                endM = picked.minute;
-                              });
-                            }
-                          },
-                          child: Text(
-                            'End: ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Window Duration: ${autoHours.toStringAsFixed(2)} hrs',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: fullHrsCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Full Day Min (h)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: halfHrsCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Half Day Min (h)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: graceCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Morning Grace (mins)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final id = existing?.shiftId ??
-                      'shift_${DateTime.now().millisecondsSinceEpoch}';
-                  final shift = ShiftModel(
-                    shiftId: id,
-                    name: nameCtrl.text.trim().isEmpty
-                        ? 'Store Shift'
-                        : nameCtrl.text.trim(),
-                    startHour: startH,
-                    startMinute: startM,
-                    endHour: endH,
-                    endMinute: endM,
-                    dailyGraceMinutes:
-                        (int.tryParse(graceCtrl.text) ?? 0).clamp(0, 120),
-                    minFullDayHours:
-                        (double.tryParse(fullHrsCtrl.text) ?? 9.5)
-                            .clamp(1.0, 24.0),
-                    minHalfDayHours:
-                        (double.tryParse(halfHrsCtrl.text) ?? 4.5)
-                            .clamp(0.5, 24.0),
-                  );
-                  await _storeService.saveShift(widget.store.storeId, shift);
-                  if (!ctx.mounted) return;
-                  Navigator.of(ctx).pop();
-                  _toast('Shift saved!');
-                },
-                child: const Text('Save Shift'),
-              ),
-            ],
-          );
-        },
-      ),
     );
   }
 
@@ -1204,9 +897,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   child: Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+                        fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
                 if (trailing != null) trailing,
