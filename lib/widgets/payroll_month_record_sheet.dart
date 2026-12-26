@@ -12,7 +12,6 @@ import '../services/payroll_service.dart';
 class PayrollMonthRecordSheet {
   static const Color _teal = Color(0xFF0B5E58);
   static const Color _navy = Color(0xFF1E3A5F);
-  static const Color _surfaceBorder = Color(0xFFD6E2DF);
 
   static String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
