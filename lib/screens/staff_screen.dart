@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/employee_model.dart';
 import '../models/shift_model.dart';
@@ -9,6 +8,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/locale_service.dart';
 import '../services/store_service.dart';
+import '../widgets/staff_form_sheets.dart';
 
 class StaffScreen extends StatefulWidget {
   final EmployeeModel currentUser;
@@ -54,35 +54,8 @@ class _StaffScreenState extends State<StaffScreen> {
     );
   }
 
-  String _formatDate(DateTime dt) {
-    return AttendanceService.formatDateKey(dt);
-  }
-
-  double _computeAutoOtRate({
-    required double monthlySalary,
-    required ShiftModel? shift,
-  }) {
-    if (monthlySalary <= 0) return 0.0;
-    final divisor =
-        widget.store.payrollDivisorMode == 'working_days' ? 26.0 : 30.0;
-    double shiftHours = 11.0;
-    if (shift != null) {
-      final startMins = shift.startHour * 60 + shift.startMinute;
-      int endMins = shift.endHour * 60 + shift.endMinute;
-      if (endMins <= startMins) endMins += 24 * 60;
-      final diffHours = (endMins - startMins) / 60.0;
-      if (diffHours > 0) shiftHours = diffHours;
-    }
-    final raw = monthlySalary / divisor / shiftHours;
-    return double.parse(raw.toStringAsFixed(1));
-  }
-
-  int _resolveGraceForDisplay(EmployeeModel emp) {
-    if (emp.monthlyGraceMinutes <= 0) {
-      return widget.store.defaultMonthlyGraceMinutes;
-    }
-    return emp.monthlyGraceMinutes;
-  }
+  String _fmtPrettyDate(String key) =>
+      AttendanceService.formatDateKeyWithDay(key).replaceFirst(',', ', ');
 
   Future<void> _captureOrPickPhoto(EmployeeModel emp) async {
     if (!_canManageStaff && emp.uid != widget.currentUser.uid) return;
@@ -100,14 +73,12 @@ class _StaffScreenState extends State<StaffScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_rounded),
-              title: Text(
-                  _tr('Choose from Gallery / Files', 'गैलरी से चुनें')),
+              title: Text(_tr('Choose from Gallery / Files', 'गैलरी से चुनें')),
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
             ),
             if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty)
               ListTile(
-                leading:
-                    const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
                 title: Text(_tr('Remove Photo', 'फ़ोटो हटाएं'),
                     style: const TextStyle(color: Colors.red)),
                 onTap: () async {
@@ -140,13 +111,11 @@ class _StaffScreenState extends State<StaffScreen> {
 
       final bytes = await picked.readAsBytes();
       if (bytes.length > 250000) {
-        _toast('Image too large after compression. Try a smaller photo.',
-            isError: true);
+        _toast('Image too large after compression. Try a smaller photo.', isError: true);
         return;
       }
 
-      final b64 = base64Encode(bytes);
-      await _storeService.updateEmployeePhoto(emp.uid, b64);
+      await _storeService.updateEmployeePhoto(emp.uid, base64Encode(bytes));
       _toast('Updated photo for ${emp.fullName}!');
     } catch (e) {
       _toast('Could not capture photo: $e', isError: true);
@@ -154,12 +123,12 @@ class _StaffScreenState extends State<StaffScreen> {
   }
 
   Widget _buildAvatar(EmployeeModel emp, Color roleColor) {
-    Uint8List? bytes;
+    ImageProvider? avatar;
     if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty) {
       try {
-        bytes = base64Decode(emp.photoBase64!);
+        avatar = MemoryImage(base64Decode(emp.photoBase64!));
       } catch (_) {
-        bytes = null;
+        avatar = null;
       }
     }
 
@@ -171,12 +140,10 @@ class _StaffScreenState extends State<StaffScreen> {
           CircleAvatar(
             radius: 24,
             backgroundColor: roleColor.withValues(alpha: 0.14),
-            backgroundImage: bytes != null ? MemoryImage(bytes) : null,
-            child: bytes == null
+            backgroundImage: avatar,
+            child: avatar == null
                 ? Text(
-                    emp.fullName.isNotEmpty
-                        ? emp.fullName[0].toUpperCase()
-                        : 'S',
+                    emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -196,11 +163,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
-                child: const Icon(
-                  Icons.camera_alt_rounded,
-                  size: 10,
-                  color: Colors.white,
-                ),
+                child: const Icon(Icons.camera_alt_rounded, size: 10, color: Colors.white),
               ),
             ),
         ],
@@ -212,12 +175,12 @@ class _StaffScreenState extends State<StaffScreen> {
     return all.where((e) {
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final matchName = e.fullName.toLowerCase().contains(q);
-        final matchUser = e.username.toLowerCase().contains(q);
-        final matchMobile = e.mobileNumber.contains(q);
-        if (!matchName && !matchUser && !matchMobile) return false;
+        if (!e.fullName.toLowerCase().contains(q) &&
+            !e.username.toLowerCase().contains(q) &&
+            !e.mobileNumber.contains(q)) {
+          return false;
+        }
       }
-
       switch (_filterChip) {
         case 'pending_device':
           return e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty;
@@ -233,6 +196,38 @@ class _StaffScreenState extends State<StaffScreen> {
     }).toList();
   }
 
+  Future<void> _confirmAction({
+    required String title,
+    required String body,
+    required String confirmLabel,
+    required Color confirmColor,
+    required Future<void> Function() onConfirm,
+    required String doneMsg,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(_tr('Cancel', 'रद्द करें')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: confirmColor),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await onConfirm();
+      _toast(doneMsg);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Locale>(
@@ -242,9 +237,7 @@ class _StaffScreenState extends State<StaffScreen> {
           stream: _storeService.streamShifts(widget.store.storeId),
           builder: (context, shiftSnap) {
             final shifts = shiftSnap.data ?? const <ShiftModel>[];
-            final shiftMap = <String, ShiftModel>{
-              for (final s in shifts) s.shiftId: s,
-            };
+            final shiftMap = {for (final s in shifts) s.shiftId: s};
 
             return StreamBuilder<List<EmployeeModel>>(
               stream: _storeService.streamEmployees(widget.store.storeId),
@@ -263,11 +256,9 @@ class _StaffScreenState extends State<StaffScreen> {
 
                 final pendingDevices = allStaff
                     .where((e) =>
-                        e.pendingDeviceId != null &&
-                        e.pendingDeviceId!.isNotEmpty)
+                        e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
                     .toList();
-                final activeCount =
-                    allStaff.where((e) => e.status == 'active').length;
+                final activeCount = allStaff.where((e) => e.status == 'active').length;
                 final filtered = _applyFilters(allStaff);
 
                 return Scaffold(
@@ -276,18 +267,21 @@ class _StaffScreenState extends State<StaffScreen> {
                       ? FloatingActionButton.extended(
                           backgroundColor: _teal,
                           foregroundColor: Colors.white,
-                          onPressed: () => _openAddStaffSheet(shifts),
+                          onPressed: () => StaffFormSheets.showAddStaff(
+                            context: context,
+                            store: widget.store,
+                            isAdmin: _isAdmin,
+                            shifts: shifts,
+                            authService: _authService,
+                            onToast: _toast,
+                          ),
                           icon: const Icon(Icons.person_add_alt_1_rounded),
                           label: Text(_tr('Add Staff', 'स्टाफ़ जोड़ें')),
                         )
                       : null,
                   body: Column(
                     children: [
-                      _buildSearchAndFilterBar(
-                        allStaff.length,
-                        activeCount,
-                        pendingDevices.length,
-                      ),
+                      _buildHeader(allStaff.length, activeCount, pendingDevices.length),
                       if (pendingDevices.isNotEmpty && _canManageStaff)
                         _buildPendingDevicesBanner(pendingDevices),
                       Expanded(
@@ -295,31 +289,22 @@ class _StaffScreenState extends State<StaffScreen> {
                             ? Center(
                                 child: Text(
                                   allStaff.isEmpty
-                                      ? _tr('No staff members yet.',
-                                          'अभी कोई स्टाफ़ नहीं है।')
-                                      : _tr('No staff match your filter.',
-                                          'फ़िल्टर से कोई स्टाफ़ नहीं मिला।'),
+                                      ? _tr('No staff members yet.', 'अभी कोई स्टाफ़ नहीं है।')
+                                      : _tr('No staff match your filter.', 'फ़िल्टर से कोई स्टाफ़ नहीं मिला।'),
                                   style: const TextStyle(color: Colors.black54),
                                 ),
                               )
                             : ListView.builder(
-                                padding:
-                                    const EdgeInsets.fromLTRB(12, 8, 12, 88),
+                                padding: const EdgeInsets.fromLTRB(12, 8, 12, 104),
                                 itemCount: filtered.length,
                                 itemBuilder: (context, idx) {
                                   final emp = filtered[idx];
-                                  final shift = shiftMap[emp.shiftId];
-                                  final hasDuplicateName = (nameCounts[
-                                              emp.fullName
-                                                  .trim()
-                                                  .toLowerCase()] ??
-                                          0) >
-                                      1;
+                                  final dup = (nameCounts[emp.fullName.trim().toLowerCase()] ?? 0) > 1;
                                   return _buildEmployeeCard(
-                                    emp,
-                                    shift,
-                                    shifts,
-                                    hasDuplicateName: hasDuplicateName,
+                                    emp: emp,
+                                    shift: shiftMap[emp.shiftId],
+                                    shifts: shifts,
+                                    hasDuplicateName: dup,
                                   );
                                 },
                               ),
@@ -335,11 +320,7 @@ class _StaffScreenState extends State<StaffScreen> {
     );
   }
 
-  Widget _buildSearchAndFilterBar(
-    int totalCount,
-    int activeCount,
-    int pendingCount,
-  ) {
+  Widget _buildHeader(int total, int active, int pending) {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       decoration: BoxDecoration(
@@ -383,21 +364,19 @@ class _StaffScreenState extends State<StaffScreen> {
                       Text(
                         _tr('Monthly Fixed Salary • Device Binding',
                             'मासिक वेतन • फ़ोन बाइंडिंग'),
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 12),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '$activeCount / $totalCount ${_tr("Active", "सक्रिय")}',
+                    '$active / $total ${_tr("Active", "सक्रिय")}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11.5,
@@ -416,7 +395,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   onChanged: (val) => setState(() => _searchQuery = val.trim()),
                   decoration: InputDecoration(
                     hintText: _tr(
-                      'Search $totalCount team members by name, username, or phone...',
+                      'Search $total team members by name, username, or phone...',
                       'नाम, यूज़रनेम या फ़ोन से खोजें...',
                     ),
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -435,28 +414,21 @@ class _StaffScreenState extends State<StaffScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _chip('${_tr("All", "सभी")} ($totalCount)', 'all'),
-                      const SizedBox(width: 6),
-                      _chip(
-                        pendingCount > 0
-                            ? '${_tr("Pending Phone", "फ़ोन बाक़ी")} ($pendingCount)'
-                            : _tr('Pending Phone', 'फ़ोन बाक़ी'),
-                        'pending_device',
-                      ),
-                      const SizedBox(width: 6),
-                      _chip(_tr('Active', 'सक्रिय'), 'active'),
-                      const SizedBox(width: 6),
-                      _chip(_tr('Admin & Managers', 'एडमिन व मैनेजर'),
-                          'managers'),
-                      const SizedBox(width: 6),
-                      _chip(_tr('On Hold / Relieved', 'होल्ड / मुक्त'),
-                          'inactive'),
-                    ],
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _chip('${_tr("All", "सभी")} ($total)', 'all'),
+                    _chip(
+                      pending > 0
+                          ? '${_tr("Pending Phone", "फ़ोन बाक़ी")} ($pending)'
+                          : _tr('Pending Phone', 'फ़ोन बाक़ी'),
+                      'pending_device',
+                    ),
+                    _chip(_tr('Active', 'सक्रिय'), 'active'),
+                    _chip(_tr('Admin & Managers', 'एडमिन व मैनेजर'), 'managers'),
+                    _chip(_tr('On Hold / Relieved', 'होल्ड / मुक्त'), 'inactive'),
+                  ],
                 ),
               ],
             ),
@@ -491,15 +463,11 @@ class _StaffScreenState extends State<StaffScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.phonelink_ring_rounded,
-                  color: Colors.orange.shade800, size: 20),
+              Icon(Icons.phonelink_ring_rounded, color: Colors.orange.shade800, size: 20),
               const SizedBox(width: 8),
               Text(
                 '${pending.length} ${_tr("Phone(s) Waiting for Approval", "फ़ोन मंज़ूरी के लिए बाक़ी")}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.orange.shade900,
-                ),
+                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade900),
               ),
             ],
           ),
@@ -542,16 +510,14 @@ class _StaffScreenState extends State<StaffScreen> {
     );
   }
 
-  Widget _buildEmployeeCard(
-    EmployeeModel emp,
-    ShiftModel? shift,
-    List<ShiftModel> allShifts, {
-    bool hasDuplicateName = false,
+  Widget _buildEmployeeCard({
+    required EmployeeModel emp,
+    required ShiftModel? shift,
+    required List<ShiftModel> shifts,
+    required bool hasDuplicateName,
   }) {
-    final hasBoundDevice =
-        emp.boundDeviceId != null && emp.boundDeviceId!.isNotEmpty;
-    final hasPendingDevice =
-        emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
+    final hasBound = emp.boundDeviceId != null && emp.boundDeviceId!.isNotEmpty;
+    final hasPending = emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
 
     Color roleColor = _teal;
     if (emp.role == 'admin') roleColor = _navy;
@@ -567,12 +533,14 @@ class _StaffScreenState extends State<StaffScreen> {
       accentColor = const Color(0xFFB45309);
     }
 
-    final autoOt = _computeAutoOtRate(
+    final autoOt = StaffFormSheets.computeAutoOtRate(
+      store: widget.store,
       monthlySalary: emp.monthlyBaseSalary,
       shift: shift,
     );
-    final graceDisplay = _resolveGraceForDisplay(emp);
-    final isCustomGrace = emp.monthlyGraceMinutes > 0;
+    final graceDisplay = emp.monthlyGraceMinutes > 0
+        ? emp.monthlyGraceMinutes
+        : widget.store.defaultMonthlyGraceMinutes;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 5),
@@ -606,16 +574,11 @@ class _StaffScreenState extends State<StaffScreen> {
                         children: [
                           Text(
                             emp.fullName,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                           ),
                           _badge(emp.role.toUpperCase(), roleColor),
-                          if (hasDuplicateName)
-                            _badge('SAME NAME • @${emp.username}', _navy),
-                          if (emp.isTestAccount)
-                            _badge('TEST', const Color(0xFFB45309)),
+                          if (hasDuplicateName) _badge('SAME NAME • @${emp.username}', _navy),
+                          if (emp.isTestAccount) _badge('TEST', const Color(0xFFB45309)),
                           if (emp.status != 'active')
                             _badge(statusLabel, const Color(0xFFB91C1C)),
                         ],
@@ -623,8 +586,7 @@ class _StaffScreenState extends State<StaffScreen> {
                       const SizedBox(height: 3),
                       Text(
                         '${_tr("Username", "यूज़रनेम")}: @${emp.username} • ${emp.mobileNumber.isEmpty ? _tr("No phone #", "फ़ोन नहीं") : emp.mobileNumber}',
-                        style: const TextStyle(
-                            fontSize: 12, color: Colors.black87),
+                        style: const TextStyle(fontSize: 12, color: Colors.black87),
                       ),
                     ],
                   ),
@@ -632,85 +594,91 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (_canManageStaff)
                   PopupMenuButton<String>(
                     onSelected: (action) {
-                      if (action == 'photo') {
-                        _captureOrPickPhoto(emp);
-                      } else if (action == 'edit') {
-                        _openEditStaffSheet(emp, allShifts);
-                      } else if (action == 'reset_pin') {
-                        _openResetPinDialog(emp);
-                      } else if (action == 'revision') {
-                        _openSalaryRevisionDialog(emp, shift);
-                      } else if (action == 'unbind') {
-                        _confirmUnbindDevice(emp);
-                      } else if (action == 'delete_test') {
-                        _confirmDeleteTestUser(emp);
+                      switch (action) {
+                        case 'photo':
+                          _captureOrPickPhoto(emp);
+                          break;
+                        case 'edit':
+                          StaffFormSheets.showEditStaff(
+                            context: context,
+                            emp: emp,
+                            currentUser: widget.currentUser,
+                            store: widget.store,
+                            shifts: shifts,
+                            storeService: _storeService,
+                            onToast: _toast,
+                          );
+                          break;
+                        case 'reset_pin':
+                          StaffFormSheets.showResetPin(
+                            context: context,
+                            emp: emp,
+                            authService: _authService,
+                            onToast: _toast,
+                          );
+                          break;
+                        case 'revision':
+                          StaffFormSheets.showSalaryRevision(
+                            context: context,
+                            emp: emp,
+                            shift: shift,
+                            store: widget.store,
+                            storeService: _storeService,
+                            onToast: _toast,
+                          );
+                          break;
+                        case 'unbind':
+                          _confirmAction(
+                            title: 'Unbind Staff Phone?',
+                            body: 'This will unlink ${emp.fullName}\'s current phone.',
+                            confirmLabel: 'Unbind Phone',
+                            confirmColor: _teal,
+                            onConfirm: () => _storeService.unbindDevice(emp.uid),
+                            doneMsg: 'Phone unbound for ${emp.fullName}',
+                          );
+                          break;
+                        case 'delete_test':
+                          _confirmAction(
+                            title: 'Delete Test User ${emp.fullName}?',
+                            body: 'This permanently deletes this test profile and its test data.',
+                            confirmLabel: 'Delete Test User',
+                            confirmColor: Colors.red.shade700,
+                            onConfirm: () => _storeService.deleteTestEmployee(emp),
+                            doneMsg: 'Deleted test user ${emp.fullName}',
+                          );
+                          break;
                       }
                     },
                     itemBuilder: (ctx) => [
                       PopupMenuItem(
                         value: 'photo',
-                        child: ListTile(
-                          leading: const Icon(Icons.camera_alt_outlined),
-                          title: Text(_tr('Capture / Update Photo', 'फ़ोटो बदलें')),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
+                        child: Text(_tr('Capture / Update Photo', 'फ़ोटो बदलें')),
                       ),
                       PopupMenuItem(
                         value: 'edit',
-                        child: ListTile(
-                          leading: const Icon(Icons.edit_outlined),
-                          title: Text(_tr('Edit Profile, Shift & Status',
-                              'प्रोफ़ाइल व शिफ़्ट बदलें')),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
+                        child: Text(_tr('Edit Profile, Shift & Status', 'प्रोफ़ाइल व शिफ़्ट बदलें')),
                       ),
                       if (_isAdmin)
                         PopupMenuItem(
                           value: 'reset_pin',
-                          child: ListTile(
-                            leading: const Icon(Icons.password_rounded,
-                                color: _navy),
-                            title: Text(_tr('Reset Login PIN', 'PIN रीसेट करें')),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
+                          child: Text(_tr('Reset Login PIN', 'PIN रीसेट करें')),
                         ),
                       if (_isAdmin)
                         PopupMenuItem(
                           value: 'revision',
-                          child: ListTile(
-                            leading: const Icon(Icons.trending_up_rounded),
-                            title: Text(_tr(
-                                'Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
+                          child: Text(_tr('Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
                         ),
-                      if (hasBoundDevice)
+                      if (hasBound)
                         PopupMenuItem(
                           value: 'unbind',
-                          child: ListTile(
-                            leading: const Icon(Icons.phonelink_erase_rounded,
-                                color: Colors.orange),
-                            title: Text(_tr('Unbind Phone', 'फ़ोन हटाएं')),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
+                          child: Text(_tr('Unbind Phone', 'फ़ोन हटाएं')),
                         ),
                       if (_isAdmin && emp.isTestAccount && emp.role != 'admin')
                         PopupMenuItem(
                           value: 'delete_test',
-                          child: ListTile(
-                            leading: const Icon(Icons.delete_forever_rounded,
-                                color: Colors.red),
-                            title: Text(
-                              _tr('Delete Test User & Data', 'टेस्ट यूज़र हटाएं'),
-                              style: const TextStyle(color: Colors.red),
-                            ),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
+                          child: Text(
+                            _tr('Delete Test User & Data', 'टेस्ट यूज़र हटाएं'),
+                            style: const TextStyle(color: Colors.red),
                           ),
                         ),
                     ],
@@ -722,14 +690,19 @@ class _StaffScreenState extends State<StaffScreen> {
               spacing: 12,
               runSpacing: 6,
               children: [
-                _infoPill(
-                  Icons.schedule_rounded,
-                  shift != null ? shift.name : 'Regular Shift',
-                ),
+                _infoPill(Icons.schedule_rounded, shift?.name ?? 'Regular Shift'),
                 if (emp.joinDate.isNotEmpty)
                   _infoPill(
                     Icons.event_available_rounded,
-                    '${_tr("Joined", "जॉइन")}: ${AttendanceService.formatDateKeyWithDay(emp.joinDate)}',
+                    '${_tr("Joined", "जॉइन")}: ${_fmtPrettyDate(emp.joinDate)}',
+                  ),
+                if (emp.status == 'separated' &&
+                    emp.lastWorkingDate != null &&
+                    emp.lastWorkingDate!.isNotEmpty)
+                  _infoPill(
+                    Icons.exit_to_app_rounded,
+                    '${_tr("Relieved", "मुक्त")}: ${_fmtPrettyDate(emp.lastWorkingDate!)}',
+                    color: const Color(0xFFB91C1C),
                   ),
                 if (_isAdmin)
                   _infoPill(
@@ -739,28 +712,26 @@ class _StaffScreenState extends State<StaffScreen> {
                 if (_isAdmin)
                   _infoPill(
                     Icons.timer_outlined,
-                    isCustomGrace
+                    emp.monthlyGraceMinutes > 0
                         ? 'Grace: ${graceDisplay}m (Custom)'
                         : 'Grace: ${graceDisplay}m (Store Default)',
                   ),
                 _infoPill(
-                  hasBoundDevice
+                  hasBound
                       ? Icons.smartphone_rounded
-                      : (hasPendingDevice
+                      : (hasPending
                           ? Icons.hourglass_top_rounded
                           : Icons.phone_disabled_outlined),
                   emp.role == 'admin'
                       ? _tr('Admin (Multi-Device)', 'एडमिन (मल्टी-फ़ोन)')
-                      : (hasBoundDevice
+                      : (hasBound
                           ? 'Bound: ${emp.boundDeviceLabel ?? "Phone"}'
-                          : (hasPendingDevice
+                          : (hasPending
                               ? _tr('Pending Approval', 'मंज़ूरी बाक़ी')
                               : _tr('Not Bound Yet', 'फ़ोन जुड़ा नहीं'))),
-                  color: hasBoundDevice || emp.role == 'admin'
+                  color: hasBound || emp.role == 'admin'
                       ? const Color(0xFF15803D)
-                      : (hasPendingDevice
-                          ? const Color(0xFFB45309)
-                          : Colors.black54),
+                      : (hasPending ? const Color(0xFFB45309) : Colors.black54),
                 ),
               ],
             ),
@@ -779,11 +750,7 @@ class _StaffScreenState extends State<StaffScreen> {
       ),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
       ),
     );
   }
@@ -796,1050 +763,6 @@ class _StaffScreenState extends State<StaffScreen> {
         const SizedBox(width: 4),
         Text(text, style: TextStyle(fontSize: 12, color: color)),
       ],
-    );
-  }
-
-  Widget _graceOverrideField({
-    required TextEditingController graceCtrl,
-    required bool isCustomGrace,
-    required VoidCallback onToggleOverride,
-  }) {
-    final storeDefault = widget.store.defaultMonthlyGraceMinutes;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: TextField(
-            controller: graceCtrl,
-            enabled: isCustomGrace,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: isCustomGrace
-                  ? 'Monthly Grace (Custom mins)'
-                  : 'Monthly Grace (Store: ${storeDefault}m)',
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          onPressed: () {
-            onToggleOverride();
-            graceCtrl.text = storeDefault.toString();
-          },
-          icon: Icon(
-            isCustomGrace ? Icons.sync_rounded : Icons.tune_rounded,
-            size: 16,
-          ),
-          label: Text(isCustomGrace ? 'Use Store' : 'Override'),
-        ),
-      ],
-    );
-  }
-
-  void _openResetPinDialog(EmployeeModel emp) {
-    final pinCtrl = TextEditingController();
-    bool alsoUnbind = false;
-    bool saving = false;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Row(
-            children: [
-              Expanded(child: Text('Reset PIN — ${emp.fullName}')),
-              IconButton(
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => Navigator.of(ctx).pop(),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: pinCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(6),
-                ],
-                decoration: const InputDecoration(
-                  labelText: 'New 4–6 Digit PIN *',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (emp.role != 'admin') ...[
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: alsoUnbind,
-                  title: const Text(
-                    'Also unbind old phone',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  onChanged: (v) =>
-                      setDialogState(() => alsoUnbind = v ?? false),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      setDialogState(() => saving = true);
-                      final err = await _authService.resetStaffPin(
-                        emp: emp,
-                        newPin: pinCtrl.text,
-                        alsoUnbindDevice: alsoUnbind,
-                      );
-                      if (!ctx.mounted) return;
-                      setDialogState(() => saving = false);
-                      if (err != null) {
-                        _toast(err, isError: true);
-                      } else {
-                        Navigator.of(ctx).pop();
-                        _toast('PIN reset for ${emp.fullName}!');
-                      }
-                    },
-              child: Text(saving ? 'Saving...' : 'Save New PIN'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _confirmUnbindDevice(EmployeeModel emp) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unbind Staff Phone?'),
-        content: Text(
-          'This will unlink ${emp.fullName}\'s current phone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Unbind Phone'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await _storeService.unbindDevice(emp.uid);
-      _toast('Phone unbound for ${emp.fullName}');
-    }
-  }
-
-  Future<void> _confirmDeleteTestUser(EmployeeModel emp) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete Test User ${emp.fullName}?'),
-        content: const Text(
-          'This permanently deletes this test profile and its test data.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete Test User'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await _storeService.deleteTestEmployee(emp);
-      _toast('Deleted test user ${emp.fullName}');
-    }
-  }
-
-  void _openAddStaffSheet(List<ShiftModel> shifts) {
-    final nameCtrl = TextEditingController();
-    final userCtrl = TextEditingController();
-    final mobileCtrl = TextEditingController();
-    final pinCtrl = TextEditingController();
-    final salaryCtrl = TextEditingController(text: '12000');
-
-    final defaultShift = shifts.isNotEmpty ? shifts.first : null;
-    final initialAutoOt = _computeAutoOtRate(
-      monthlySalary: 12000,
-      shift: defaultShift,
-    );
-    final otCtrl =
-        TextEditingController(text: initialAutoOt.toStringAsFixed(1));
-    final graceCtrl = TextEditingController(
-      text: widget.store.defaultMonthlyGraceMinutes.toString(),
-    );
-    final openingAdvCtrl = TextEditingController(text: '0');
-
-    String role = 'employee';
-    String shiftId = defaultShift?.shiftId ?? 'default';
-    int weeklyOff = widget.store.defaultWeeklyPaidOffDay;
-    DateTime joinDateObj = DateTime.now();
-    DateTime? dobObj;
-    bool isTestUser = false;
-    bool isCustomGrace = false;
-    bool saving = false;
-
-    void recalcAutoOt() {
-      final sal = double.tryParse(salaryCtrl.text) ?? 0.0;
-      ShiftModel? matchedShift;
-      for (final s in shifts) {
-        if (s.shiftId == shiftId) matchedShift = s;
-      }
-      final rate = _computeAutoOtRate(
-        monthlySalary: sal,
-        shift: matchedShift ?? defaultShift,
-      );
-      otCtrl.text = rate.toStringAsFixed(1);
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              16,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _tr('Add New Staff Member', 'नया स्टाफ़ जोड़ें'),
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(ctx).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: nameCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: '${_tr("Full Name", "पूरा नाम")} *',
-                      helperText: _tr(
-                        'Exact duplicate Full Names are allowed; each staff uses a unique Login Username.',
-                        'एक जैसा पूरा नाम मान्य है; लॉगिन यूज़रनेम अलग होना चाहिए।',
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: userCtrl,
-                          textCapitalization: TextCapitalization.none,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: '${_tr("Login Username", "यूज़रनेम")} *',
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: pinCtrl,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(6),
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: '4–6 Digit PIN *',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: mobileCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(
-                      labelText: _tr('Mobile Number', 'मोबाइल नंबर'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: joinDateObj,
-                              firstDate: DateTime(2015),
-                              lastDate:
-                                  DateTime.now().add(const Duration(days: 60)),
-                            );
-                            if (picked != null) {
-                              setModalState(() => joinDateObj = picked);
-                            }
-                          },
-                          icon: const Icon(Icons.event_available_rounded,
-                              size: 17),
-                          label: Text(
-                              'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: dobObj ?? DateTime(1998, 1, 1),
-                              firstDate: DateTime(1955),
-                              lastDate: DateTime.now(),
-                            );
-                            if (picked != null) {
-                              setModalState(() => dobObj = picked);
-                            }
-                          },
-                          icon: const Icon(Icons.cake_outlined, size: 17),
-                          label: Text(
-                            dobObj == null
-                                ? 'DOB'
-                                : 'DOB: ${_formatDate(dobObj!)}',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: role,
-                          decoration: const InputDecoration(
-                            labelText: 'Role',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                                value: 'employee', child: Text('Staff')),
-                            if (_isAdmin)
-                              const DropdownMenuItem(
-                                  value: 'manager', child: Text('Manager')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => role = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: weeklyOff,
-                          decoration: const InputDecoration(
-                            labelText: 'Weekly Off',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 7, child: Text('Sunday')),
-                            DropdownMenuItem(value: 1, child: Text('Monday')),
-                            DropdownMenuItem(value: 2, child: Text('Tuesday')),
-                            DropdownMenuItem(value: 3, child: Text('Wednesday')),
-                            DropdownMenuItem(value: 4, child: Text('Thursday')),
-                            DropdownMenuItem(value: 5, child: Text('Friday')),
-                            DropdownMenuItem(value: 6, child: Text('Saturday')),
-                            DropdownMenuItem(value: 0, child: Text('None')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => weeklyOff = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (shifts.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: shiftId,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Shift',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: shifts
-                          .map((s) => DropdownMenuItem(
-                                value: s.shiftId,
-                                child: Text('${s.name} (${s.formattedWindow})'),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() {
-                            shiftId = v;
-                            recalcAutoOt();
-                          });
-                        }
-                      },
-                    ),
-                  ],
-                  if (_isAdmin) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: salaryCtrl,
-                            keyboardType: TextInputType.number,
-                            onChanged: (_) =>
-                                setModalState(() => recalcAutoOt()),
-                            decoration: const InputDecoration(
-                              labelText: 'Monthly Base (₹)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: otCtrl,
-                            enabled: false,
-                            decoration: const InputDecoration(
-                              labelText: 'Auto OT (₹/hr)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _graceOverrideField(
-                      graceCtrl: graceCtrl,
-                      isCustomGrace: isCustomGrace,
-                      onToggleOverride: () =>
-                          setModalState(() => isCustomGrace = !isCustomGrace),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: openingAdvCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Opening Advance (₹)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ],
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Test Account'),
-                    value: isTestUser,
-                    onChanged: (v) => setModalState(() => isTestUser = v),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text(_tr('Cancel', 'रद्द करें')),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: _teal),
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  if (nameCtrl.text.trim().isEmpty ||
-                                      userCtrl.text.trim().isEmpty ||
-                                      pinCtrl.text.trim().length < 4) {
-                                    _toast(
-                                        'Enter Full Name, Username, and 4–6 digit PIN.',
-                                        isError: true);
-                                    return;
-                                  }
-                                  setModalState(() => saving = true);
-
-                                  final salary =
-                                      double.tryParse(salaryCtrl.text) ?? 0.0;
-                                  ShiftModel? matchedShift;
-                                  for (final s in shifts) {
-                                    if (s.shiftId == shiftId) matchedShift = s;
-                                  }
-                                  final autoOt = _computeAutoOtRate(
-                                    monthlySalary: salary,
-                                    shift: matchedShift ?? defaultShift,
-                                  );
-                                  final graceVal = isCustomGrace
-                                      ? (int.tryParse(graceCtrl.text) ??
-                                          widget.store
-                                              .defaultMonthlyGraceMinutes)
-                                      : 0;
-
-                                  final newEmp = EmployeeModel(
-                                    uid: '',
-                                    storeId: widget.store.storeId,
-                                    storeCode: widget.store.storeCode,
-                                    fullName: nameCtrl.text.trim(),
-                                    username:
-                                        userCtrl.text.trim().toLowerCase(),
-                                    mobileNumber: mobileCtrl.text.trim(),
-                                    dateOfBirth: dobObj != null
-                                        ? _formatDate(dobObj!)
-                                        : null,
-                                    role: role,
-                                    isTestAccount: isTestUser,
-                                    shiftId: shiftId,
-                                    joinDate: _formatDate(joinDateObj),
-                                    weeklyPaidOffDay: weeklyOff,
-                                    monthlyBaseSalary: salary,
-                                    payrollTypeOverride: 'monthly',
-                                    otHourlyRate: autoOt,
-                                    otRateMode: 'auto',
-                                    monthlyGraceMinutes: graceVal,
-                                  );
-
-                                  final err =
-                                      await _authService.createStaffAccount(
-                                    newEmployee: newEmp,
-                                    pin: pinCtrl.text.trim(),
-                                    openingAdvanceAmount: double.tryParse(
-                                            openingAdvCtrl.text) ??
-                                        0.0,
-                                  );
-
-                                  if (!ctx.mounted) return;
-                                  setModalState(() => saving = false);
-
-                                  if (err != null) {
-                                    _toast(err, isError: true);
-                                  } else {
-                                    Navigator.of(ctx).pop();
-                                    _toast('${newEmp.fullName} added to team!');
-                                  }
-                                },
-                          icon: const Icon(Icons.check_rounded),
-                          label: Text(saving
-                              ? _tr('Creating...', 'बन रहा है...')
-                              : _tr('Create Staff Account', 'खाता बनाएं')),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _openEditStaffSheet(EmployeeModel emp, List<ShiftModel> shifts) {
-    final nameCtrl = TextEditingController(text: emp.fullName);
-    final mobileCtrl = TextEditingController(text: emp.mobileNumber);
-    final salaryCtrl = TextEditingController(
-      text: emp.monthlyBaseSalary.toStringAsFixed(0),
-    );
-    final initialGrace = emp.monthlyGraceMinutes > 0
-        ? emp.monthlyGraceMinutes
-        : widget.store.defaultMonthlyGraceMinutes;
-    final graceCtrl = TextEditingController(text: initialGrace.toString());
-
-    String role = emp.role;
-    String status = emp.status == 'long_leave' ? 'on_hold' : emp.status;
-    int weeklyOff = emp.weeklyPaidOffDay;
-    bool isTestUser = emp.isTestAccount;
-    bool isCustomGrace = emp.monthlyGraceMinutes > 0;
-    DateTime joinDateObj = DateTime.tryParse(emp.joinDate) ?? DateTime.now();
-    DateTime? dobObj =
-        emp.dateOfBirth != null ? DateTime.tryParse(emp.dateOfBirth!) : null;
-    DateTime lastWorkDateObj = emp.lastWorkingDate != null
-        ? (DateTime.tryParse(emp.lastWorkingDate!) ?? DateTime.now())
-        : DateTime.now();
-
-    String shiftId = shifts.any((s) => s.shiftId == emp.shiftId)
-        ? emp.shiftId
-        : (shifts.isNotEmpty ? shifts.first.shiftId : 'default');
-    bool saving = false;
-
-    double currentAutoOt() {
-      final sal = double.tryParse(salaryCtrl.text) ?? 0.0;
-      ShiftModel? matchedShift;
-      for (final s in shifts) {
-        if (s.shiftId == shiftId) matchedShift = s;
-      }
-      return _computeAutoOtRate(monthlySalary: sal, shift: matchedShift);
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final autoOt = currentAutoOt();
-
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              16,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Edit ${emp.fullName}',
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(ctx).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: mobileCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Mobile Number',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: joinDateObj,
-                              firstDate: DateTime(2015),
-                              lastDate:
-                                  DateTime.now().add(const Duration(days: 60)),
-                            );
-                            if (picked != null) {
-                              setModalState(() => joinDateObj = picked);
-                            }
-                          },
-                          icon: const Icon(Icons.event_available_rounded,
-                              size: 17),
-                          label: Text(
-                              'Joined: ${AttendanceService.formatDateWithDay(joinDateObj)}'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: dobObj ?? DateTime(1998, 1, 1),
-                              firstDate: DateTime(1955),
-                              lastDate: DateTime.now(),
-                            );
-                            if (picked != null) {
-                              setModalState(() => dobObj = picked);
-                            }
-                          },
-                          icon: const Icon(Icons.cake_outlined, size: 17),
-                          label: Text(
-                            dobObj == null
-                                ? 'DOB'
-                                : 'DOB: ${_formatDate(dobObj!)}',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      if (_isAdmin && emp.uid != widget.currentUser.uid)
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: role,
-                            decoration: const InputDecoration(
-                              labelText: 'Role',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                  value: 'employee', child: Text('Staff')),
-                              DropdownMenuItem(
-                                  value: 'manager', child: Text('Manager')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setModalState(() => role = v);
-                            },
-                          ),
-                        ),
-                      if (_isAdmin && emp.uid != widget.currentUser.uid)
-                        const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: status,
-                          decoration: const InputDecoration(
-                            labelText: 'Status',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'active', child: Text('Active')),
-                            DropdownMenuItem(
-                                value: 'on_hold', child: Text('On Hold')),
-                            DropdownMenuItem(
-                                value: 'separated', child: Text('Relieved')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => status = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (status == 'separated') ...[
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: ctx,
-                          initialDate: lastWorkDateObj,
-                          firstDate: DateTime(2020),
-                          lastDate:
-                              DateTime.now().add(const Duration(days: 60)),
-                        );
-                        if (picked != null) {
-                          setModalState(() => lastWorkDateObj = picked);
-                        }
-                      },
-                      icon: const Icon(Icons.exit_to_app_rounded,
-                          size: 17, color: Colors.red),
-                      label: Text(
-                          'Relieved: ${AttendanceService.formatDateWithDay(lastWorkDateObj)}'),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int>(
-                    value: weeklyOff,
-                    decoration: const InputDecoration(
-                      labelText: 'Weekly Off',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 7, child: Text('Sunday')),
-                      DropdownMenuItem(value: 1, child: Text('Monday')),
-                      DropdownMenuItem(value: 2, child: Text('Tuesday')),
-                      DropdownMenuItem(value: 3, child: Text('Wednesday')),
-                      DropdownMenuItem(value: 4, child: Text('Thursday')),
-                      DropdownMenuItem(value: 5, child: Text('Friday')),
-                      DropdownMenuItem(value: 6, child: Text('Saturday')),
-                      DropdownMenuItem(value: 0, child: Text('None')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => weeklyOff = v);
-                    },
-                  ),
-                  if (shifts.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: shiftId,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Shift',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: shifts
-                          .map((s) => DropdownMenuItem(
-                                value: s.shiftId,
-                                child: Text('${s.name} (${s.formattedWindow})'),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() => shiftId = v);
-                        }
-                      },
-                    ),
-                  ],
-                  if (_isAdmin) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: salaryCtrl,
-                            keyboardType: TextInputType.number,
-                            onChanged: (_) => setModalState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'Monthly Base (₹)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Auto OT (₹/hr)',
-                              border: OutlineInputBorder(),
-                            ),
-                            child: Text(
-                              '₹${autoOt.toStringAsFixed(1)}/hr',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: _teal,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _graceOverrideField(
-                      graceCtrl: graceCtrl,
-                      isCustomGrace: isCustomGrace,
-                      onToggleOverride: () =>
-                          setModalState(() => isCustomGrace = !isCustomGrace),
-                    ),
-                  ],
-                  if (_isAdmin && emp.uid != widget.currentUser.uid)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Test Account'),
-                      value: isTestUser,
-                      onChanged: (v) => setModalState(() => isTestUser = v),
-                    ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: _teal),
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  setModalState(() => saving = true);
-                                  final salary =
-                                      double.tryParse(salaryCtrl.text) ??
-                                          emp.monthlyBaseSalary;
-                                  final nextAutoOt = currentAutoOt();
-                                  final graceVal = isCustomGrace
-                                      ? (int.tryParse(graceCtrl.text) ??
-                                          widget.store
-                                              .defaultMonthlyGraceMinutes)
-                                      : 0;
-
-                                  final updated = EmployeeModel(
-                                    uid: emp.uid,
-                                    storeId: emp.storeId,
-                                    storeCode: emp.storeCode,
-                                    fullName: nameCtrl.text.trim().isEmpty
-                                        ? emp.fullName
-                                        : nameCtrl.text.trim(),
-                                    username: emp.username,
-                                    mobileNumber: mobileCtrl.text.trim(),
-                                    dateOfBirth: dobObj != null
-                                        ? _formatDate(dobObj!)
-                                        : null,
-                                    photoBase64: emp.photoBase64,
-                                    role: role,
-                                    isTestAccount: isTestUser,
-                                    shiftId: shiftId,
-                                    joinDate: _formatDate(joinDateObj),
-                                    weeklyPaidOffDay: weeklyOff,
-                                    monthlyBaseSalary: salary,
-                                    payrollTypeOverride: 'monthly',
-                                    payrollDivisorOverride:
-                                        emp.payrollDivisorOverride,
-                                    otHourlyRate: nextAutoOt,
-                                    otRateMode: 'auto',
-                                    extraPayDayMultiplier:
-                                        emp.extraPayDayMultiplier,
-                                    monthlyGraceMinutes: graceVal,
-                                    punchMode: emp.punchMode,
-                                    boundDeviceId: emp.boundDeviceId,
-                                    boundDeviceLabel: emp.boundDeviceLabel,
-                                    pendingDeviceId: emp.pendingDeviceId,
-                                    pendingDeviceLabel: emp.pendingDeviceLabel,
-                                    status: status,
-                                    leaveStartDate: null,
-                                    leaveEndDate: null,
-                                    lastWorkingDate: status == 'separated'
-                                        ? _formatDate(lastWorkDateObj)
-                                        : null,
-                                    compOffBalance: emp.compOffBalance,
-                                    customAuthSecret: emp.customAuthSecret,
-                                    salaryHistory: emp.salaryHistory,
-                                  );
-                                  await _storeService
-                                      .updateEmployeeProfile(updated);
-                                  if (!ctx.mounted) return;
-                                  Navigator.of(ctx).pop();
-                                  _toast(
-                                      'Saved changes for ${updated.fullName}');
-                                },
-                          child: Text(saving ? 'Saving...' : 'Save Changes'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _openSalaryRevisionDialog(EmployeeModel emp, ShiftModel? shift) {
-    final salaryCtrl =
-        TextEditingController(text: emp.monthlyBaseSalary.toStringAsFixed(0));
-    final dateCtrl = TextEditingController(text: _formatDate(DateTime.now()));
-    final remarksCtrl = TextEditingController();
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final sal = double.tryParse(salaryCtrl.text) ?? emp.monthlyBaseSalary;
-          final autoOt = _computeAutoOtRate(monthlySalary: sal, shift: shift);
-
-          return AlertDialog(
-            title: Text('Salary Increment — ${emp.fullName}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: dateCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Effective Date (YYYY-MM-DD)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: salaryCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setDialogState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'New Monthly Base Salary (₹)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Auto OT Hourly Rate (₹/hr)',
-                      border: OutlineInputBorder(),
-                    ),
-                    child: Text(
-                      '₹${autoOt.toStringAsFixed(1)}/hr',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: _teal,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: remarksCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Remarks',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final rev = SalaryRevision(
-                    effectiveDate: dateCtrl.text.trim(),
-                    monthlyBaseSalary: sal,
-                    otHourlyRate: autoOt,
-                    remarks: remarksCtrl.text.trim(),
-                  );
-                  await _storeService.addSalaryRevision(emp: emp, revision: rev);
-                  if (!ctx.mounted) return;
-                  Navigator.of(ctx).pop();
-                  _toast('Salary revision recorded for ${emp.fullName}');
-                },
-                child: const Text('Save Increment'),
-              ),
-            ],
-          );
-        },
-      ),
     );
   }
 }
