@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/auth_service.dart';
+import '../services/locale_service.dart';
 
 class AuthScreen extends StatefulWidget {
   final VoidCallback onAuthenticated;
@@ -16,6 +18,7 @@ class _AuthScreenState extends State<AuthScreen> {
   static const Color _teal = Color(0xFF0B5E58);
   static const Color _navy = Color(0xFF1E3A5F);
   static const Color _surfaceBorder = Color(0xFFD6E2DF);
+  static const String _kSavedUsernameKey = 'shoproll_last_username';
 
   final AuthService _authService = AuthService();
 
@@ -23,6 +26,7 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _busy = false;
   String? _statusMessage;
   bool _statusIsError = false;
+  bool _editingRememberedLogin = false;
 
   final _loginStoreCodeCtrl = TextEditingController();
   final _loginUsernameCtrl = TextEditingController();
@@ -45,17 +49,43 @@ class _AuthScreenState extends State<AuthScreen> {
   int _shiftEndHour = 21;
   int _shiftEndMinute = 0;
 
+  String _tr(String en, String hi) => appLocaleController.tr(en, hi);
+
   @override
   void initState() {
     super.initState();
-    _loadLastStoreCode();
+    _loadRememberedLogin();
   }
 
-  Future<void> _loadLastStoreCode() async {
+  Future<void> _loadRememberedLogin() async {
     final lastCode = await _authService.getLastStoreCode();
-    if (!mounted || lastCode.isEmpty) return;
-    if (_loginStoreCodeCtrl.text.trim().isEmpty) {
-      setState(() => _loginStoreCodeCtrl.text = lastCode);
+    String lastUser = '';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      lastUser = prefs.getString(_kSavedUsernameKey) ?? '';
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      if (_loginStoreCodeCtrl.text.trim().isEmpty && lastCode.isNotEmpty) {
+        _loginStoreCodeCtrl.text = lastCode;
+      }
+      if (_loginUsernameCtrl.text.trim().isEmpty && lastUser.isNotEmpty) {
+        _loginUsernameCtrl.text = lastUser;
+      }
+      _editingRememberedLogin =
+          _loginStoreCodeCtrl.text.trim().isEmpty ||
+          _loginUsernameCtrl.text.trim().isEmpty;
+    });
+  }
+
+  Future<void> _saveRememberedLogin(String storeCode, String username) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kSavedUsernameKey, username.trim().toLowerCase());
+    } catch (_) {}
+    if (storeCode.trim().isNotEmpty) {
+      await _authService.getLastStoreCode();
     }
   }
 
@@ -95,6 +125,10 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     if (res.success) {
+      await _saveRememberedLogin(
+        _loginStoreCodeCtrl.text,
+        _loginUsernameCtrl.text,
+      );
       widget.onAuthenticated();
     }
   }
@@ -140,6 +174,10 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     if (res.success) {
+      await _saveRememberedLogin(
+        _regStoreCodeCtrl.text,
+        _regUsernameCtrl.text,
+      );
       widget.onAuthenticated();
     }
   }
@@ -224,11 +262,6 @@ class _AuthScreenState extends State<AuthScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Enter your Store Code, Admin Username, and Master Setup Key to set a new 4–6 digit PIN.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-                const SizedBox(height: 10),
                 TextField(
                   controller: codeCtrl,
                   textCapitalization: TextCapitalization.characters,
@@ -321,373 +354,434 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: _surfaceBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: _teal.withValues(alpha: 0.08),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
+    return ValueListenableBuilder<Locale>(
+      valueListenable: appLocaleController,
+      builder: (context, locale, _) {
+        final isHindi = locale.languageCode == 'hi';
+        final hasRemembered = _loginStoreCodeCtrl.text.trim().isNotEmpty &&
+            _loginUsernameCtrl.text.trim().isNotEmpty;
+
+        return Scaffold(
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            actions: [
+              TextButton(
+                onPressed: () => appLocaleController.toggleLanguage(),
+                child: Text(
+                  isHindi ? 'EN' : 'हिं',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: _teal,
                   ),
-                ],
+                ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [_teal, _navy],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+            ],
+          ),
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: _surfaceBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _teal.withValues(alpha: 0.08),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
                       ),
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(21),
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.storefront_rounded,
-                            size: 36,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'ShopRoll',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _isRegisterMode
-                              ? 'Register New Store & Admin'
-                              : 'Store Attendance & Payroll Login',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_statusMessage != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: _statusIsError
-                                  ? Colors.red.shade50
-                                  : const Color(0xFFE6F4F1),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _statusIsError
-                                    ? Colors.red.shade300
-                                    : _teal,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [_teal, _navy],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(21),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.storefront_rounded,
+                                size: 36,
+                                color: Colors.white,
                               ),
                             ),
-                            child: Text(
-                              _statusMessage!,
+                            const SizedBox(height: 10),
+                            const Text(
+                              'ShopRoll',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 13,
-                                color: _statusIsError
-                                    ? Colors.red.shade900
-                                    : _teal,
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        if (!_isRegisterMode) ...[
-                          TextField(
-                            controller: _loginStoreCodeCtrl,
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: const InputDecoration(
-                              labelText: 'Store Code (e.g. WEARWELL)',
-                              prefixIcon: Icon(Icons.tag_rounded),
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _loginUsernameCtrl,
-                            textCapitalization: TextCapitalization.none,
-                            autocorrect: false,
-                            decoration: const InputDecoration(
-                              labelText: 'Username',
-                              prefixIcon: Icon(Icons.person_outline_rounded),
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _loginPinCtrl,
-                            obscureText: true,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(6),
-                            ],
-                            onSubmitted: (_) =>
-                                _busy ? null : _handleSignIn(),
-                            decoration: const InputDecoration(
-                              labelText: '4–6 Digit PIN',
-                              prefixIcon: Icon(Icons.lock_outline_rounded),
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          FilledButton(
-                            onPressed: _busy ? null : _handleSignIn,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                            ),
-                            child: Text(
-                              _busy ? 'Signing In...' : 'Sign In',
+                            const SizedBox(height: 2),
+                            Text(
+                              _isRegisterMode
+                                  ? _tr('Register New Store & Admin',
+                                      'नया स्टोर और एडमिन पंजीकरण')
+                                  : _tr('Store Attendance & Payroll Login',
+                                      'स्टोर हाज़िरी और वेतन लॉगिन'),
+                              textAlign: TextAlign.center,
                               style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              TextButton(
-                                onPressed:
-                                    _busy ? null : _openForgotAdminPinDialog,
-                                child: const Text('Forgot Admin PIN?'),
+                                fontSize: 12.5,
+                                color: Colors.white70,
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_statusMessage != null) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _statusIsError
+                                      ? Colors.red.shade50
+                                      : const Color(0xFFE6F4F1),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _statusIsError
+                                        ? Colors.red.shade300
+                                        : _teal,
+                                  ),
+                                ),
+                                child: Text(
+                                  _statusMessage!,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: _statusIsError
+                                        ? Colors.red.shade900
+                                        : _teal,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            if (!_isRegisterMode) ...[
+                              if (hasRemembered && !_editingRememberedLogin)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE6F4F1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border:
+                                        Border.all(color: _surfaceBorder),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.storefront_rounded,
+                                          size: 18, color: _teal),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () => setState(() =>
+                                              _editingRememberedLogin = true),
+                                          child: Text(
+                                            '${_loginStoreCodeCtrl.text.trim().toUpperCase()} • @${_loginUsernameCtrl.text.trim().toLowerCase()}',
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: _navy,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => setState(() =>
+                                            _editingRememberedLogin = true),
+                                        child: Text(_tr('Change', 'बदलें')),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else ...[
+                                TextField(
+                                  controller: _loginStoreCodeCtrl,
+                                  textCapitalization:
+                                      TextCapitalization.characters,
+                                  decoration: InputDecoration(
+                                    labelText: _tr('Store Code (e.g. WEARWELL)',
+                                        'स्टोर कोड (जैसे WEARWELL)'),
+                                    prefixIcon: const Icon(Icons.tag_rounded),
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _loginUsernameCtrl,
+                                  textCapitalization: TextCapitalization.none,
+                                  autocorrect: false,
+                                  decoration: InputDecoration(
+                                    labelText: _tr('Username', 'यूज़रनेम'),
+                                    prefixIcon: const Icon(
+                                        Icons.person_outline_rounded),
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              TextField(
+                                controller: _loginPinCtrl,
+                                obscureText: true,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
+                                onSubmitted: (_) =>
+                                    _busy ? null : _handleSignIn(),
+                                decoration: InputDecoration(
+                                  labelText: _tr('4–6 Digit PIN', '4–6 अंकों का PIN'),
+                                  prefixIcon:
+                                      const Icon(Icons.lock_outline_rounded),
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              FilledButton(
+                                onPressed: _busy ? null : _handleSignIn,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
+                                ),
+                                child: Text(
+                                  _busy
+                                      ? _tr('Signing In...', 'लॉगिन हो रहा है...')
+                                      : _tr('Sign In', 'साइन इन'),
+                                  style: const TextStyle(
+                                      fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : _openForgotAdminPinDialog,
+                                    child: Text(_tr('Forgot Admin PIN?',
+                                        'एडमिन PIN भूल गए?')),
+                                  ),
+                                  TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => setState(() {
+                                              _isRegisterMode = true;
+                                              _statusMessage = null;
+                                            }),
+                                    child: Text(_tr('Register New Store',
+                                        'नया स्टोर जोड़ें')),
+                                  ),
+                                ],
+                              ),
+                            ] else ...[
+                              TextField(
+                                controller: _setupKeyCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Master Setup Key *',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _storeNameCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: const InputDecoration(
+                                  labelText: 'Store Name (e.g. Wear Well) *',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _regStoreCodeCtrl,
+                                textCapitalization:
+                                    TextCapitalization.characters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Store Code (e.g. WEARWELL) *',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _addressCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Store Address',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _busy ? null : _captureGps,
+                                icon: Icon(
+                                  _gpsCaptured
+                                      ? Icons.check_circle_rounded
+                                      : Icons.my_location_rounded,
+                                ),
+                                label: Text(
+                                  _gpsCaptured
+                                      ? 'GPS Captured (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})'
+                                      : 'Capture Store GPS Location',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _ownerNameCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: const InputDecoration(
+                                  labelText: 'Admin Full Name *',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _regUsernameCtrl,
+                                      textCapitalization: TextCapitalization.none,
+                                      autocorrect: false,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Admin Username *',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _regPinCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(6),
+                                      ],
+                                      decoration: const InputDecoration(
+                                        labelText: 'Admin PIN (4–6) *',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _mobileCtrl,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                  labelText: 'Admin Mobile Number',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () async {
+                                        final p = await _pickTime24(
+                                          context,
+                                          TimeOfDay(
+                                              hour: _shiftStartHour,
+                                              minute: _shiftStartMinute),
+                                        );
+                                        if (p != null && mounted) {
+                                          setState(() {
+                                            _shiftStartHour = p.hour;
+                                            _shiftStartMinute = p.minute;
+                                          });
+                                        }
+                                      },
+                                      child: Text(
+                                          'Open: ${_shiftStartHour.toString().padLeft(2, '0')}:${_shiftStartMinute.toString().padLeft(2, '0')}'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () async {
+                                        final p = await _pickTime24(
+                                          context,
+                                          TimeOfDay(
+                                              hour: _shiftEndHour,
+                                              minute: _shiftEndMinute),
+                                        );
+                                        if (p != null && mounted) {
+                                          setState(() {
+                                            _shiftEndHour = p.hour;
+                                            _shiftEndMinute = p.minute;
+                                          });
+                                        }
+                                      },
+                                      child: Text(
+                                          'Close: ${_shiftEndHour.toString().padLeft(2, '0')}:${_shiftEndMinute.toString().padLeft(2, '0')}'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                onPressed: _busy ? null : _handleRegisterStore,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
+                                ),
+                                child: Text(
+                                  _busy ? 'Creating Store...' : 'Register Store',
+                                  style: const TextStyle(
+                                      fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
                               TextButton(
                                 onPressed: _busy
                                     ? null
                                     : () => setState(() {
-                                          _isRegisterMode = true;
+                                          _isRegisterMode = false;
                                           _statusMessage = null;
                                         }),
-                                child: const Text('Register New Store'),
+                                child: const Text('Back to Sign In'),
                               ),
                             ],
-                          ),
-                        ] else ...[
-                          TextField(
-                            controller: _setupKeyCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Master Setup Key *',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _storeNameCtrl,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'Store Name (e.g. Wear Well) *',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _regStoreCodeCtrl,
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: const InputDecoration(
-                              labelText: 'Store Code (e.g. WEARWELL) *',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _addressCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Store Address',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _captureGps,
-                            icon: Icon(
-                              _gpsCaptured
-                                  ? Icons.check_circle_rounded
-                                  : Icons.my_location_rounded,
-                            ),
-                            label: Text(
-                              _gpsCaptured
-                                  ? 'GPS Captured (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})'
-                                  : 'Capture Store GPS Location',
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _ownerNameCtrl,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'Admin Full Name *',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _regUsernameCtrl,
-                                  textCapitalization: TextCapitalization.none,
-                                  autocorrect: false,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Admin Username *',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: _regPinCtrl,
-                                  keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(6),
-                                  ],
-                                  decoration: const InputDecoration(
-                                    labelText: 'Admin PIN (4–6) *',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _mobileCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Admin Mobile Number',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE6F4F1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Text(
-                              'Payroll System: Monthly Fixed Salary (Unified)',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: _teal,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () async {
-                                    final p = await _pickTime24(
-                                      context,
-                                      TimeOfDay(
-                                          hour: _shiftStartHour,
-                                          minute: _shiftStartMinute),
-                                    );
-                                    if (p != null && mounted) {
-                                      setState(() {
-                                        _shiftStartHour = p.hour;
-                                        _shiftStartMinute = p.minute;
-                                      });
-                                    }
-                                  },
-                                  child: Text(
-                                      'Open: ${_shiftStartHour.toString().padLeft(2, '0')}:${_shiftStartMinute.toString().padLeft(2, '0')}'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () async {
-                                    final p = await _pickTime24(
-                                      context,
-                                      TimeOfDay(
-                                          hour: _shiftEndHour,
-                                          minute: _shiftEndMinute),
-                                    );
-                                    if (p != null && mounted) {
-                                      setState(() {
-                                        _shiftEndHour = p.hour;
-                                        _shiftEndMinute = p.minute;
-                                      });
-                                    }
-                                  },
-                                  child: Text(
-                                      'Close: ${_shiftEndHour.toString().padLeft(2, '0')}:${_shiftEndMinute.toString().padLeft(2, '0')}'),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: _busy ? null : _handleRegisterStore,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                            ),
-                            child: Text(
-                              _busy ? 'Creating Store...' : 'Register Store',
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                      _isRegisterMode = false;
-                                      _statusMessage = null;
-                                    }),
-                            child: const Text('Back to Sign In'),
-                          ),
-                        ],
-                      ],
-                    ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
