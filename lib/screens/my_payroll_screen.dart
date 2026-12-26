@@ -38,7 +38,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
 
   String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
-  bool get _canViewPayslip => widget.store.showStaffPayslip;
+  bool get _canViewPayslip => widget.store.showEarningsToEmployees;
 
   void _changeMonth(int delta) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
@@ -259,12 +259,14 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                             monthKey,
                           ),
                           builder: (context, txSnap) {
-                            final myTx =
+                            final allMyTx =
                                 (txSnap.data ?? const <StaffTransactionModel>[])
-                                    .where((t) =>
-                                        t.uid == widget.employee.uid &&
-                                        !t.txId.startsWith('loan_rec_'))
+                                    .where((t) => t.uid == widget.employee.uid)
                                     .toList();
+                            final myVisibleTx = allMyTx
+                                .where(
+                                    (t) => !t.txId.startsWith('loan_rec_'))
+                                .toList();
 
                             final slip = lockedMap[widget.employee.uid] ??
                                 _payrollService.calculateEmployeePayroll(
@@ -273,7 +275,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                   shift: myShift,
                                   monthKey: monthKey,
                                   allAttendance: myAtt,
-                                  allTransactions: myTx,
+                                  allTransactions: allMyTx,
                                   dayOverrides: overrides,
                                   isMonthLocked: isMonthLocked,
                                 );
@@ -568,7 +570,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                     .printOrDownloadPayslipPdf(
                                                   store: widget.store,
                                                   slip: slip,
-                                                  empTransactions: myTx,
+                                                  empTransactions: myVisibleTx,
                                                 ),
                                                 icon: const Icon(Icons
                                                     .picture_as_pdf_rounded),
@@ -591,8 +593,8 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                 ),
                                                 child: Text(
                                                   _tr(
-                                                    'Payslip visibility is currently turned off in store settings.',
-                                                    'स्टोर सेटिंग्स में वेतन पर्ची देखना फिलहाल बंद है।',
+                                                    'Earnings display is currently turned off in store settings.',
+                                                    'स्टोर सेटिंग्स में वेतन राशि देखना फिलहाल बंद है।',
                                                   ),
                                                   style: const TextStyle(
                                                     fontSize: 12.5,
