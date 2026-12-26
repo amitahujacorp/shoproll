@@ -266,10 +266,10 @@ class PayrollService {
         .collection('advance_loans');
 
     final AdvanceLoanModel targetLoan;
-    late final DocumentReference> loanRef;
+    final String targetLoanId;
 
     if (existingActiveLoan != null && existingActiveLoan.status != 'closed') {
-      loanRef = loansCol.doc(existingActiveLoan.loanId);
+      targetLoanId = existingActiveLoan.loanId;
       final updatedPrincipal = existingActiveLoan.principalAmount + safeAmount;
       final updatedRate = annualInterestRate >= 0
           ? annualInterestRate.clamp(0.0, 100.0)
@@ -279,7 +279,7 @@ class PayrollService {
           : existingActiveLoan.defaultMonthlyRecovery;
 
       targetLoan = AdvanceLoanModel(
-        loanId: existingActiveLoan.loanId,
+        loanId: targetLoanId,
         storeId: store.storeId,
         uid: employee.uid,
         employeeName: employee.fullName,
@@ -292,11 +292,14 @@ class PayrollService {
         reason: reason.isNotEmpty ? reason : existingActiveLoan.reason,
         status: 'active',
       );
-      await loanRef.set(targetLoan.toMap(), SetOptions(merge: true));
+      await loansCol
+          .doc(targetLoanId)
+          .set(targetLoan.toMap(), SetOptions(merge: true));
     } else {
-      loanRef = loansCol.doc();
+      final newRef = loansCol.doc();
+      targetLoanId = newRef.id;
       targetLoan = AdvanceLoanModel(
-        loanId: loanRef.id,
+        loanId: targetLoanId,
         storeId: store.storeId,
         uid: employee.uid,
         employeeName: employee.fullName,
@@ -309,7 +312,7 @@ class PayrollService {
         reason: reason,
         status: 'active',
       );
-      await loanRef.set(targetLoan.toMap());
+      await newRef.set(targetLoan.toMap());
     }
 
     final ledgerRef = _db
