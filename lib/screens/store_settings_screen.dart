@@ -361,7 +361,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: _divisorMode,
+                          value: _divisorMode,
                           decoration: InputDecoration(
                             labelText: _tr('Salary Divisor Formula',
                                 'वेतन विभाजक सूत्र'),
@@ -395,7 +395,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          initialValue: _defaultWeeklyOff,
+                          value: _defaultWeeklyOff,
                           decoration: InputDecoration(
                             labelText: _tr('Default Weekly Off',
                                 'साप्ताहिक छुट्टी'),
@@ -466,7 +466,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   if (_punctualityEnabled) ...[
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      initialValue: _punctualityMode,
+                      value: _punctualityMode,
                       decoration: const InputDecoration(
                         labelText: 'Milestone Reward Type',
                         border: OutlineInputBorder(),
