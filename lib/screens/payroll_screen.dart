@@ -97,7 +97,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
             '$monthKey का पेरोल अनलॉक किया गया।'));
       } else {
         await _payrollService.lockMonthPayroll(
-          storeId: widget.store.storeId,
+          store: widget.store,
           monthKey: monthKey,
           slips: slips,
           lockedBy: widget.currentUser.username,
