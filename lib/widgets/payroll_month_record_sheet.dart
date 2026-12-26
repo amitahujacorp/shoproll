@@ -337,20 +337,34 @@ class PayrollMonthRecordSheet {
                 const SizedBox(height: 10),
                 if (activeLoan != null) ...[
                   Container(
+                    padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _surfaceBorder),
+                      color: const Color(0xFFE6F4F1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFB7DFD7)),
                     ),
                     child: TabBar(
-                      labelColor: _teal,
-                      unselectedLabelColor: Colors.black54,
-                      indicatorColor: _teal,
+                      dividerColor: Colors.transparent,
+                      indicatorSize: TabBarIndicatorSize.tab,
+                      indicator: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [_teal, _navy],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      labelColor: Colors.white,
+                      unselectedLabelColor: _navy,
+                      labelStyle: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                      unselectedLabelStyle: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
                       tabs: [
                         Tab(text: _tr('Payslip', 'वेतन पर्ची')),
-                        Tab(
-                          text: _tr('Loan Ledger', 'लोन खाता'),
-                        ),
+                        Tab(text: _tr('Loan Ledger', 'लोन खाता')),
                       ],
                     ),
                   ),
@@ -578,7 +592,8 @@ class _PayslipTab extends StatelessWidget {
           for (final tx in empTransactions) ...[
             Builder(
               builder: (context) {
-                final accent = PayrollMonthRecordSheet._txColor(tx.type, tx.amount);
+                final accent =
+                    PayrollMonthRecordSheet._txColor(tx.type, tx.amount);
                 final isLinkedLoan = tx.txId.startsWith('loan_rec_');
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
@@ -885,8 +900,8 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                             ),
                             Text(
                               _tr(
-                                'Projected Closing • Principal ₹${widget.loan.principalAmount.toStringAsFixed(0)} • ${widget.loan.status.toUpperCase()}',
-                                'अनुमानित शेष • मूलधन ₹${widget.loan.principalAmount.toStringAsFixed(0)}',
+                                'Projected Closing • Principal ₹${widget.loan.principalAmount.toStringAsFixed(0)} • ${widget.loan.status.toUpperCase()} (balance can exceed principal if interest accrues)',
+                                'अनुमानित शेष • मूलधन ₹${widget.loan.principalAmount.toStringAsFixed(0)} (ब्याज जुड़ने पर शेष मूलधन से अधिक हो सकता है)',
                               ),
                               style: const TextStyle(
                                   fontSize: 11.5, color: Colors.black54),
@@ -910,7 +925,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F6F5),
+                      color: const Color(0xFFE6F4F1),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -927,6 +942,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                   ),
                   const SizedBox(height: 12),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: TextField(
@@ -939,6 +955,10 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             labelText: _tr('Salary Ded (₹)', 'वेतन कटौती (₹)'),
+                            helperText: _tr(
+                              'Deducted from payslip (0 = pause)',
+                              'वेतन से कटौती (0 = रोकें)',
+                            ),
                             border: const OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -956,6 +976,10 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             labelText: _tr('Cash Paid (₹)', 'नकद जमा (₹)'),
+                            helperText: _tr(
+                              'Direct cash/UPI outside salary',
+                              'वेतन के बाहर नकद/UPI',
+                            ),
                             border: const OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -966,7 +990,8 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                   const SizedBox(height: 10),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    childrenPadding: const EdgeInsets.fromLTRB(0, 6, 0, 8),
                     title: Text(
                       _tr('Interest Rate & Waiver Controls',
                           'ब्याज दर और छूट नियंत्रण'),
@@ -978,6 +1003,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                     ),
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: TextField(
@@ -989,6 +1015,10 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                               onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
                                 labelText: _tr('Rate % p.a.', 'ब्याज %'),
+                                helperText: _tr(
+                                  'Reducing balance on remaining',
+                                  'बचे शेष पर घटता ब्याज',
+                                ),
                                 border: const OutlineInputBorder(),
                                 isDense: true,
                               ),
@@ -1006,6 +1036,10 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                               onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
                                 labelText: _tr('Waiver (₹)', 'छूट (₹)'),
+                                helperText: _tr(
+                                  'Admin discount (not on payslip)',
+                                  'छूट (पर्ची पर नहीं कटती)',
+                                ),
                                 border: const OutlineInputBorder(),
                                 isDense: true,
                               ),
@@ -1021,6 +1055,13 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                           _tr('Skip / Waive Interest This Month',
                               'इस महीने ब्याज माफ़ करें'),
                           style: const TextStyle(fontSize: 12.5),
+                        ),
+                        subtitle: Text(
+                          _tr(
+                            'Sets interest to ₹0 for ${widget.monthKey} only.',
+                            'केवल ${widget.monthKey} का ब्याज ₹0 करेगा।',
+                          ),
+                          style: const TextStyle(fontSize: 11),
                         ),
                         value: _skipInterest,
                         onChanged: canEdit
