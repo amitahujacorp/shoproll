@@ -7,6 +7,7 @@ import '../models/employee_model.dart';
 import '../models/shift_model.dart';
 import '../models/store_model.dart';
 import '../services/attendance_service.dart';
+import '../services/locale_service.dart';
 import '../services/store_service.dart';
 
 class TodayFloorScreen extends StatefulWidget {
@@ -35,6 +36,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   String _statusFilter = 'all';
   bool _punchBusy = false;
   Timer? _liveTicker;
+
+  String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
   bool get _isAdmin => widget.currentUser.role == 'admin';
   bool get _isAdminOrMgr =>
@@ -180,21 +183,24 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Punch Out'),
+        title: Text(_tr('Confirm Punch Out', 'पंच-आउट की पुष्टि करें')),
         content: Text(
-          'Punch out now at ${_fmtTime(now)}?\nNet worked: $netSummary (Break: ${totalBreak}m)',
+          _tr(
+            'Punch out now at ${_fmtTime(now)}?\nNet worked: $netSummary (Break: ${totalBreak}m)',
+            'क्या अभी ${_fmtTime(now)} पर पंच-आउट करना है?\nनेट समय: $netSummary (ब्रेक: ${totalBreak}m)',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(_tr('Cancel', 'रद्द करें')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFC2410C),
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Punch Out'),
+            child: Text(_tr('Punch Out', 'पंच-आउट')),
           ),
         ],
       ),
@@ -243,7 +249,10 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           return AlertDialog(
             title: Row(
               children: [
-                Expanded(child: Text('Overtime Approval — ${emp.fullName}')),
+                Expanded(
+                  child: Text(
+                      '${_tr("Overtime Approval", "ओवरटाइम मंज़ूरी")} — ${emp.fullName}'),
+                ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(ctx).pop(),
@@ -256,7 +265,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Date: ${AttendanceService.formatDateKeyWithDay(rec.date)} • Detected Extra: +${rec.pendingOvertimeMinutes} mins',
+                    '${AttendanceService.formatDateKeyWithDay(rec.date)} • +${rec.pendingOvertimeMinutes}m',
                     style: const TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                   const SizedBox(height: 12),
@@ -280,9 +289,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                             FilteringTextInputFormatter.digitsOnly,
                           ],
                           onChanged: (_) => setDialogState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Approved OT Mins',
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: _tr('Approved OT Mins', 'मंज़ूर OT मिनट'),
+                            border: const OutlineInputBorder(),
                           ),
                         ),
                       ),
@@ -305,7 +314,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      'Approved Payout: $currentMins mins → ₹${estRupees.toStringAsFixed(0)} (@ ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr)',
+                      '$currentMins m → ₹${estRupees.toStringAsFixed(0)} (@ ₹${emp.otHourlyRate.toStringAsFixed(1)}/hr)',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
@@ -317,9 +326,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: remarkCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Approval Note (Optional)',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: _tr('Approval Note (Optional)', 'नोट (वैकल्पिक)'),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ],
@@ -337,10 +346,11 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         );
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop();
-                        _toast('Rejected overtime for ${emp.fullName}');
+                        _toast(_tr('Rejected overtime for ${emp.fullName}',
+                            '${emp.fullName} का OT अस्वीकृत।'));
                       },
-                child: const Text('Reject (0m)',
-                    style: TextStyle(color: Colors.red)),
+                child: Text(_tr('Reject (0m)', 'अस्वीकार (0m)'),
+                    style: const TextStyle(color: Colors.red)),
               ),
               FilledButton(
                 onPressed: saving
@@ -355,10 +365,13 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         );
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop();
-                        _toast(
-                            'Approved $currentMins mins OT for ${emp.fullName}');
+                        _toast(_tr(
+                            'Approved $currentMins mins OT for ${emp.fullName}',
+                            '${emp.fullName} का $currentMins मिनट OT मंज़ूर।'));
                       },
-                child: Text(saving ? 'Saving...' : 'Approve $currentMins m'),
+                child: Text(saving
+                    ? _tr('Saving...', 'सेव हो रहा है...')
+                    : _tr('Approve $currentMins m', 'मंज़ूर $currentMins m')),
               ),
             ],
           );
@@ -371,138 +384,155 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   Widget build(BuildContext context) {
     final dateKey = AttendanceService.formatDateKey(_selectedDate);
 
-    return StreamBuilder<List<ShiftModel>>(
-      stream: _storeService.streamShifts(widget.store.storeId),
-      builder: (context, shiftSnap) {
-        final shifts = shiftSnap.data ?? const <ShiftModel>[];
-        final myShift = _resolveShiftFor(widget.currentUser, shifts);
+    return ValueListenableBuilder<Locale>(
+      valueListenable: appLocaleController,
+      builder: (context, locale, _) {
+        return StreamBuilder<List<ShiftModel>>(
+          stream: _storeService.streamShifts(widget.store.storeId),
+          builder: (context, shiftSnap) {
+            final shifts = shiftSnap.data ?? const <ShiftModel>[];
+            final myShift = _resolveShiftFor(widget.currentUser, shifts);
 
-        return StreamBuilder<ShopDayOverrideModel?>(
-          stream: _attService.streamDayOverride(widget.store.storeId, dateKey),
-          builder: (context, ovSnap) {
-            final dayOverride = ovSnap.data;
-
-            return StreamBuilder<List<AttendanceModel>>(
+            return StreamBuilder<ShopDayOverrideModel?>(
               stream:
-                  _attService.streamDailyAttendance(widget.store.storeId, dateKey),
-              builder: (context, attSnap) {
-                final dailyRecords = attSnap.data ?? const <AttendanceModel>[];
-                final recByUid = <String, AttendanceModel>{
-                  for (final r in dailyRecords) r.uid: r,
-                };
+                  _attService.streamDayOverride(widget.store.storeId, dateKey),
+              builder: (context, ovSnap) {
+                final dayOverride = ovSnap.data;
 
-                final myTodayRecord = recByUid[widget.currentUser.uid];
+                return StreamBuilder<List<AttendanceModel>>(
+                  stream: _attService.streamDailyAttendance(
+                      widget.store.storeId, dateKey),
+                  builder: (context, attSnap) {
+                    final dailyRecords =
+                        attSnap.data ?? const <AttendanceModel>[];
+                    final recByUid = <String, AttendanceModel>{
+                      for (final r in dailyRecords) r.uid: r,
+                    };
 
-                if (!_isAdminOrMgr) {
-                  return ListView(
-                    padding: const EdgeInsets.all(12),
-                    children: [
-                      _buildSelfPunchCard(myShift, myTodayRecord, dayOverride),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: _surfaceBorder),
-                        ),
-                        child: const Text(
-                          'Salary & payslip details are private. Open the "My Payroll" tab at the bottom to check your own monthly summary and PDF slip.',
-                          style: TextStyle(fontSize: 12.5, color: Colors.black54),
-                        ),
-                      ),
-                    ],
-                  );
-                }
+                    final myTodayRecord = recByUid[widget.currentUser.uid];
 
-                return StreamBuilder<List<EmployeeModel>>(
-                  stream: _storeService.streamEmployees(widget.store.storeId),
-                  builder: (context, empSnap) {
-                    final allEmployees =
-                        empSnap.data ?? const <EmployeeModel>[];
-                    final activeStaff = allEmployees.where((e) {
-                      if (e.status == 'separated') {
-                        if (e.lastWorkingDate != null &&
-                            e.lastWorkingDate!.isNotEmpty &&
-                            dateKey.compareTo(e.lastWorkingDate!) <= 0) {
-                          return true;
-                        }
-                        return false;
-                      }
-                      if (e.status == 'long_leave' || e.status == 'on_hold') {
-                        return false;
-                      }
-                      return true;
-                    }).toList();
-
-                    int onFloorCount = 0;
-                    int completedCount = 0;
-                    int missingOutCount = 0;
-                    int lateCount = 0;
-                    int notInCount = 0;
-
-                    for (final emp in activeStaff) {
-                      final rec = recByUid[emp.uid];
-                      if (rec == null || rec.punchInTime == null) {
-                        if (rec == null || rec.status == 'absent') {
-                          notInCount++;
-                        }
-                      } else if (rec.isClockedIn) {
-                        if (_isToday) {
-                          onFloorCount++;
-                        } else {
-                          missingOutCount++;
-                        }
-                        if (rec.lateMinutes > 0) lateCount++;
-                      } else {
-                        completedCount++;
-                        if (rec.lateMinutes > 0) lateCount++;
-                      }
+                    if (!_isAdminOrMgr) {
+                      return ListView(
+                        padding: const EdgeInsets.all(12),
+                        children: [
+                          _buildSelfPunchCard(
+                              myShift, myTodayRecord, dayOverride),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: _surfaceBorder),
+                            ),
+                            child: Text(
+                              _tr(
+                                'Salary & payslip details are private. Open the "My Payroll" tab at the bottom to check your own monthly summary and PDF slip.',
+                                'वेतन और पे-स्लिप गोपनीय हैं। अपनी मासिक जानकारी और PDF के लिए नीचे "मेरा वेतन" टैब खोलें।',
+                              ),
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: Colors.black54),
+                            ),
+                          ),
+                        ],
+                      );
                     }
 
-                    final filteredStaff = activeStaff.where((emp) {
-                      final rec = recByUid[emp.uid];
-                      switch (_statusFilter) {
-                        case 'on_floor':
-                          return rec != null && rec.isClockedIn;
-                        case 'late':
-                          return rec != null && rec.lateMinutes > 0;
-                        case 'not_in':
-                          return rec == null ||
-                              (rec.punchInTime == null &&
-                                  rec.status == 'absent');
-                        default:
+                    return StreamBuilder<List<EmployeeModel>>(
+                      stream: _storeService.streamEmployees(widget.store.storeId),
+                      builder: (context, empSnap) {
+                        final allEmployees =
+                            empSnap.data ?? const <EmployeeModel>[];
+                        final activeStaff = allEmployees.where((e) {
+                          if (e.status == 'separated') {
+                            if (e.lastWorkingDate != null &&
+                                e.lastWorkingDate!.isNotEmpty &&
+                                dateKey.compareTo(e.lastWorkingDate!) <= 0) {
+                              return true;
+                            }
+                            return false;
+                          }
+                          if (e.status == 'long_leave' ||
+                              e.status == 'on_hold') {
+                            return false;
+                          }
                           return true;
-                      }
-                    }).toList();
+                        }).toList();
 
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                      children: [
-                        _buildSelfPunchCard(myShift, myTodayRecord, dayOverride),
-                        const SizedBox(height: 12),
-                        _buildDateAndOverrideBar(dateKey, dayOverride),
-                        const SizedBox(height: 10),
-                        _buildFloorSummaryCard(
-                          total: activeStaff.length,
-                          onFloor: _isToday ? onFloorCount : missingOutCount,
-                          firstStatLabel: _isToday ? 'On Floor' : 'Missing Out',
-                          firstStatColor: _isToday
-                              ? const Color(0xFF15803D)
-                              : const Color(0xFFB91C1C),
-                          completed: completedCount,
-                          late: lateCount,
-                          notIn: notInCount,
-                        ),
-                        const SizedBox(height: 10),
-                        for (final emp in filteredStaff)
-                          _buildStaffFloorRow(
-                            emp: emp,
-                            shift: _resolveShiftFor(emp, shifts),
-                            rec: recByUid[emp.uid],
-                            dateKey: dateKey,
-                          ),
-                      ],
+                        int onFloorCount = 0;
+                        int completedCount = 0;
+                        int missingOutCount = 0;
+                        int lateCount = 0;
+                        int notInCount = 0;
+
+                        for (final emp in activeStaff) {
+                          final rec = recByUid[emp.uid];
+                          if (rec == null || rec.punchInTime == null) {
+                            if (rec == null || rec.status == 'absent') {
+                              notInCount++;
+                            }
+                          } else if (rec.isClockedIn) {
+                            if (_isToday) {
+                              onFloorCount++;
+                            } else {
+                              missingOutCount++;
+                            }
+                            if (rec.lateMinutes > 0) lateCount++;
+                          } else {
+                            completedCount++;
+                            if (rec.lateMinutes > 0) lateCount++;
+                          }
+                        }
+
+                        final filteredStaff = activeStaff.where((emp) {
+                          final rec = recByUid[emp.uid];
+                          switch (_statusFilter) {
+                            case 'on_floor':
+                              return rec != null && rec.isClockedIn;
+                            case 'late':
+                              return rec != null && rec.lateMinutes > 0;
+                            case 'not_in':
+                              return rec == null ||
+                                  (rec.punchInTime == null &&
+                                      rec.status == 'absent');
+                            default:
+                              return true;
+                          }
+                        }).toList();
+
+                        return ListView(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                          children: [
+                            _buildSelfPunchCard(
+                                myShift, myTodayRecord, dayOverride),
+                            const SizedBox(height: 12),
+                            _buildDateAndOverrideBar(dateKey, dayOverride),
+                            const SizedBox(height: 10),
+                            _buildFloorSummaryCard(
+                              total: activeStaff.length,
+                              onFloor:
+                                  _isToday ? onFloorCount : missingOutCount,
+                              firstStatLabel: _isToday
+                                  ? _tr('On Floor', 'उपस्थित')
+                                  : _tr('Missing Out', 'आउट बाक़ी'),
+                              firstStatColor: _isToday
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFB91C1C),
+                              completed: completedCount,
+                              late: lateCount,
+                              notIn: notInCount,
+                            ),
+                            const SizedBox(height: 10),
+                            for (final emp in filteredStaff)
+                              _buildStaffFloorRow(
+                                emp: emp,
+                                shift: _resolveShiftFor(emp, shifts),
+                                rec: recByUid[emp.uid],
+                                dateKey: dateKey,
+                              ),
+                          ],
+                        );
+                      },
                     );
                   },
                 );
@@ -616,12 +646,14 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   ),
                   child: Text(
                     isOnBreak
-                        ? 'ON BREAK'
+                        ? _tr('ON BREAK', 'ब्रेक पर')
                         : (isOverdue
-                            ? 'OVERDUE OUT'
+                            ? _tr('OVERDUE OUT', 'आउट बाक़ी')
                             : (isClockedIn
-                                ? 'ON FLOOR'
-                                : (isCompleted ? 'SHIFT DONE' : 'NOT PUNCHED'))),
+                                ? _tr('ON FLOOR', 'उपस्थित')
+                                : (isCompleted
+                                    ? _tr('SHIFT DONE', 'पूर्ण')
+                                    : _tr('NOT PUNCHED', 'पंच नहीं')))),
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.bold,
@@ -660,20 +692,23 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: _timeBox('PUNCH IN', _fmtTime(todayRec?.punchInTime)),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _timeBox('BREAK', '${liveBreakMins}m'),
+                      child: _timeBox(_tr('PUNCH IN', 'पंच इन'),
+                          _fmtTime(todayRec?.punchInTime)),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child:
-                          _timeBox('PUNCH OUT', _fmtTime(todayRec?.punchOutTime)),
+                          _timeBox(_tr('BREAK', 'ब्रेक'), '${liveBreakMins}m'),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: _timeBox('NET HRS', liveDurationText),
+                      child: _timeBox(_tr('PUNCH OUT', 'पंच आउट'),
+                          _fmtTime(todayRec?.punchOutTime)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _timeBox(
+                          _tr('NET HRS', 'नेट घंटे'), liveDurationText),
                     ),
                   ],
                 ),
@@ -690,7 +725,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                     ),
                     icon: const Icon(Icons.login_rounded),
                     label: Text(
-                      _punchBusy ? 'Checking GPS...' : 'Punch In Now',
+                      _punchBusy
+                          ? _tr('Checking GPS...', 'GPS जांच रहा है...')
+                          : _tr('Punch In Now', 'अभी पंच-इन करें'),
                       style: const TextStyle(
                           fontSize: 15.5, fontWeight: FontWeight.bold),
                     ),
@@ -718,7 +755,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                             size: 20,
                           ),
                           label: Text(
-                            isOnBreak ? 'End Break' : 'Start Break',
+                            isOnBreak
+                                ? _tr('End Break', 'ब्रेक समाप्त')
+                                : _tr('Start Break', 'ब्रेक शुरू'),
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
@@ -738,7 +777,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                           ),
                           icon: const Icon(Icons.logout_rounded, size: 20),
                           label: Text(
-                            _punchBusy ? 'Checking...' : 'Punch Out',
+                            _punchBusy
+                                ? _tr('Checking...', 'जांच रहा है...')
+                                : _tr('Punch Out', 'पंच-आउट'),
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
@@ -754,8 +795,14 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                     ),
                     child: Text(
                       todayRec.hasPendingOvertime
-                          ? 'Shift completed • ${todayRec.workedHours}h net • +${todayRec.pendingOvertimeMinutes}m OT awaiting approval'
-                          : 'Shift completed • ${todayRec.workedHours}h net${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
+                          ? _tr(
+                              'Shift completed • ${todayRec.workedHours}h net • +${todayRec.pendingOvertimeMinutes}m OT awaiting approval',
+                              'शिफ़्ट पूर्ण • ${todayRec.workedHours}h नेट • +${todayRec.pendingOvertimeMinutes}m OT मंज़ूरी बाक़ी',
+                            )
+                          : _tr(
+                              'Shift completed • ${todayRec.workedHours}h net${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
+                              'शिफ़्ट पूर्ण • ${todayRec.workedHours}h नेट${todayRec.overtimeMinutes > 0 ? " • +${todayRec.overtimeMinutes}m OT" : ""}',
+                            ),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
@@ -844,17 +891,18 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 children: [
                   Text(
                     _isToday
-                        ? 'Floor ($prettyDate)'
+                        ? '${_tr("Floor", "फ़्लोर")} ($prettyDate)'
                         : isFutureDate
-                            ? 'Scheduled ($prettyDate)'
-                            : 'Log ($prettyDate)',
+                            ? '${_tr("Scheduled", "निर्धारित")} ($prettyDate)'
+                            : '${_tr("Log", "रिकॉर्ड")} ($prettyDate)',
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                   Text(
                     dayOverride != null
                         ? dayOverride.summaryLabel
-                        : 'Normal Store Hours • Tap for Calendar',
+                        : _tr('Normal Store Hours • Tap for Calendar',
+                            'सामान्य समय • कैलेंडर के लिए टैप करें'),
                     style: TextStyle(
                       fontSize: 11,
                       color: dayOverride != null
@@ -882,8 +930,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
               onPressed: () => _openDayOverrideDialog(dateKey, dayOverride),
               icon: const Icon(Icons.store_mall_directory_outlined,
                   size: 17, color: _teal),
-              label: const Text('Timing',
-                  style: TextStyle(fontSize: 12, color: _teal)),
+              label: Text(_tr('Timing', 'समय'),
+                  style: const TextStyle(fontSize: 12, color: _teal)),
             ),
         ],
       ),
@@ -919,7 +967,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Shop Timing (${AttendanceService.formatDateKeyWithDay(dateKey)})',
+                    '${_tr("Shop Timing", "दुकान का समय")} (${AttendanceService.formatDateKeyWithDay(dateKey)})',
                     style: const TextStyle(fontSize: 16),
                   ),
                 ),
@@ -936,23 +984,26 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 children: [
                   DropdownButtonFormField<String>(
                     value: mode,
-                    decoration: const InputDecoration(
-                      labelText: 'Day Schedule Mode',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: _tr('Day Schedule Mode', 'दिन का मोड'),
+                      border: const OutlineInputBorder(),
                     ),
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'normal',
-                        child: Text('Normal Shift Hours (Default)'),
+                        child: Text(_tr('Normal Shift Hours (Default)',
+                            'सामान्य शिफ़्ट समय')),
                       ),
                       DropdownMenuItem(
                         value: 'custom_hours',
-                        child:
-                            Text('Custom Opening / Closing Hours (Combined)'),
+                        child: Text(_tr(
+                            'Custom Opening / Closing Hours (Combined)',
+                            'विशेष खुलने / बंद होने का समय')),
                       ),
                       DropdownMenuItem(
                         value: 'holiday',
-                        child: Text('Full Paid Store Holiday (Festival/Bandh)'),
+                        child: Text(_tr('Full Paid Store Holiday',
+                            'पूरे दिन की पेड छुट्टी')),
                       ),
                     ],
                     onChanged: (v) {
@@ -973,14 +1024,10 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: hasLateOpen,
-                      title: const Text(
-                        'Shop Opened Late',
-                        style: TextStyle(
+                      title: Text(
+                        _tr('Shop Opened Late', 'दुकान देर से खुली'),
+                        style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Waives late arrival penalties before actual open time',
-                        style: TextStyle(fontSize: 11),
                       ),
                       onChanged: (v) =>
                           setDialogState(() => hasLateOpen = v ?? false),
@@ -1001,20 +1048,17 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         },
                         icon: const Icon(Icons.access_time_rounded, size: 17),
                         label: Text(
-                            'Actual Opening Time: ${_fmt24Hour(openH, openM)}'),
+                            '${_tr("Open", "खुलने का समय")}: ${_fmt24Hour(openH, openM)}'),
                       ),
                     const Divider(height: 16),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: hasCustomClose,
-                      title: const Text(
-                        'Shop Closed Early or Late',
-                        style: TextStyle(
+                      title: Text(
+                        _tr('Shop Closed Early or Late',
+                            'दुकान जल्दी या देर से बंद'),
+                        style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Credits early-closure hours or shifts OT start to late close',
-                        style: TextStyle(fontSize: 11),
                       ),
                       onChanged: (v) =>
                           setDialogState(() => hasCustomClose = v ?? false),
@@ -1035,13 +1079,14 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                         },
                         icon: const Icon(Icons.access_time_rounded, size: 17),
                         label: Text(
-                            'Actual Closing Time: ${_fmt24Hour(closeH, closeM)}'),
+                            '${_tr("Close", "बंद होने का समय")}: ${_fmt24Hour(closeH, closeM)}'),
                       ),
                       if (isAmClose)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            'Note: ${_fmt24Hour(closeH, closeM)} is morning (00:00–11:59). For evening, choose 18:00–22:00.',
+                            _tr('Note: AM time selected.',
+                                'नोट: सुबह (AM) का समय चुना गया है।'),
                             style: TextStyle(
                               fontSize: 11,
                               color: Colors.red.shade700,
@@ -1055,9 +1100,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: reasonCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Reason (e.g. Rain, Festival, Stock Audit)',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: _tr('Reason', 'कारण'),
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                   ],
@@ -1067,7 +1112,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
+                child: Text(_tr('Cancel', 'रद्द करें')),
               ),
               FilledButton(
                 onPressed: () async {
@@ -1096,9 +1141,10 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   );
                   if (!ctx.mounted) return;
                   Navigator.of(ctx).pop();
-                  _toast('Updated store timing for $dateKey');
+                  _toast(_tr('Updated store timing for $dateKey',
+                      '$dateKey का समय अपडेट हुआ।'));
                 },
-                child: const Text('Save Timing'),
+                child: Text(_tr('Save Timing', 'समय सेव करें')),
               ),
             ],
           );
@@ -1134,14 +1180,15 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
             ),
           ),
           Expanded(
-            child: _statTile('Done', '$completed', _navy, 'all'),
+            child: _statTile(_tr('Done', 'पूर्ण'), '$completed', _navy, 'all'),
           ),
           Expanded(
-            child: _statTile('Late', '$late', const Color(0xFFB45309), 'late'),
+            child: _statTile(_tr('Late', 'देरी'), '$late',
+                const Color(0xFFB45309), 'late'),
           ),
           Expanded(
-            child: _statTile(
-                'Not In', '$notIn', const Color(0xFFB91C1C), 'not_in'),
+            child: _statTile(_tr('Not In', 'अनुपस्थित'), '$notIn',
+                const Color(0xFFB91C1C), 'not_in'),
           ),
         ],
       ),
@@ -1185,7 +1232,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     required AttendanceModel? rec,
     required String dateKey,
   }) {
-    String statusText = 'NOT IN';
+    String statusText = _tr('NOT IN', 'अनुपस्थित');
     Color statusColor = const Color(0xFF64748B);
     String subLine =
         '${shift.name}${emp.isTestAccount ? " • TEST USER" : ""}';
@@ -1193,35 +1240,44 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
     if (rec != null) {
       if (rec.status == 'paid_off') {
-        statusText = 'PAID OFF';
+        statusText = _tr('PAID OFF', 'पेड छुट्टी');
         statusColor = _navy;
-        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Weekly Paid Off';
+        subLine = rec.remarks.isNotEmpty
+            ? rec.remarks
+            : _tr('Weekly Paid Off', 'साप्ताहिक छुट्टी');
       } else if (rec.status == 'leave') {
-        statusText = 'LEAVE';
+        statusText = _tr('LEAVE', 'छुट्टी');
         statusColor = const Color(0xFF6D28D9);
-        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Approved Leave';
+        subLine = rec.remarks.isNotEmpty
+            ? rec.remarks
+            : _tr('Approved Leave', 'मंज़ूर छुट्टी');
       } else if (rec.status == 'absent') {
-        statusText = 'ABSENT';
+        statusText = _tr('ABSENT', 'अनुपस्थित');
         statusColor = const Color(0xFFB91C1C);
-        subLine = rec.remarks.isNotEmpty ? rec.remarks : 'Marked Absent';
+        subLine = rec.remarks.isNotEmpty
+            ? rec.remarks
+            : _tr('Marked Absent', 'अनुपस्थित');
       } else if (rec.isOnBreak && _isToday) {
-        statusText = 'ON BREAK';
+        statusText = _tr('ON BREAK', 'ब्रेक पर');
         statusColor = const Color(0xFFB45309);
         subLine =
             'In: ${_fmtTime(rec.punchInTime)} • Break: ${rec.breakMinutes}m';
       } else if (rec.isClockedIn) {
         if (_isToday) {
-          statusText = isOverdue ? 'OVERDUE OUT' : 'ON FLOOR';
+          statusText =
+              isOverdue ? _tr('OVERDUE OUT', 'आउट बाक़ी') : _tr('ON FLOOR', 'उपस्थित');
           statusColor =
               isOverdue ? const Color(0xFFB45309) : const Color(0xFF15803D);
         } else {
-          statusText = 'MISSING OUT';
+          statusText = _tr('MISSING OUT', 'आउट बाक़ी');
           statusColor = const Color(0xFFB91C1C);
         }
         subLine =
             'In: ${_fmtTime(rec.punchInTime)}${rec.breakMinutes > 0 ? " • Brk ${rec.breakMinutes}m" : ""}${rec.lateMinutes > 0 ? " • Late ${rec.lateMinutes}m" : ""}';
       } else if (rec.isCompleted) {
-        statusText = rec.status == 'half_day' ? 'HALF DAY' : 'DONE';
+        statusText = rec.status == 'half_day'
+            ? _tr('HALF DAY', 'आधा दिन')
+            : _tr('DONE', 'पूर्ण');
         statusColor = rec.status == 'half_day' ? const Color(0xFFB45309) : _navy;
         subLine =
             '${_fmtTime(rec.punchInTime)}–${_fmtTime(rec.punchOutTime)} (${rec.workedHours}h)${rec.lateMinutes > 0 ? " • L:${rec.lateMinutes}m" : ""}${rec.earlyLeaveMinutes > 0 ? " • E:${rec.earlyLeaveMinutes}m" : ""}${rec.overtimeMinutes > 0 ? " • OT:${rec.overtimeMinutes}m" : ""}';
@@ -1285,7 +1341,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   avatar: const Icon(Icons.more_time_rounded,
                       size: 15, color: Color(0xFFB45309)),
                   label: Text(
-                    'Review +${rec.pendingOvertimeMinutes}m OT',
+                    '${_tr("Review", "जांचें")} +${rec.pendingOvertimeMinutes}m OT',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -1299,7 +1355,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
         ),
         trailing: _canEditPunches
             ? IconButton(
-                tooltip: 'Edit / Manual Attendance',
+                tooltip: _tr('Edit / Manual Attendance', 'हाज़िरी संपादित करें'),
                 icon: const Icon(Icons.edit_calendar_outlined,
                     size: 20, color: _teal),
                 onPressed: () =>
@@ -1352,19 +1408,24 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
               children: [
                 DropdownButtonFormField<String>(
                   value: status,
-                  decoration: const InputDecoration(
-                    labelText: 'Attendance Status',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: _tr('Attendance Status', 'हाज़िरी स्थिति'),
+                    border: const OutlineInputBorder(),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'present', child: Text('Present')),
+                  items: [
                     DropdownMenuItem(
-                        value: 'half_day', child: Text('Half Day')),
+                        value: 'present', child: Text(_tr('Present', 'उपस्थित'))),
                     DropdownMenuItem(
-                        value: 'paid_off', child: Text('Weekly Paid Off')),
+                        value: 'half_day',
+                        child: Text(_tr('Half Day', 'आधा दिन'))),
                     DropdownMenuItem(
-                        value: 'leave', child: Text('Approved Paid Leave')),
-                    DropdownMenuItem(value: 'absent', child: Text('Absent')),
+                        value: 'paid_off',
+                        child: Text(_tr('Weekly Paid Off', 'पेड छुट्टी'))),
+                    DropdownMenuItem(
+                        value: 'leave',
+                        child: Text(_tr('Approved Paid Leave', 'मंज़ूर छुट्टी'))),
+                    DropdownMenuItem(
+                        value: 'absent', child: Text(_tr('Absent', 'अनुपस्थित'))),
                   ],
                   onChanged: (v) {
                     if (v != null) setDialogState(() => status = v);
@@ -1386,7 +1447,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                             }
                           },
                           child: Text(inTime == null
-                              ? 'Set In'
+                              ? _tr('Set In', 'इन चुनें')
                               : 'In: ${_fmt24Hour(inTime!.hour, inTime!.minute)}'),
                         ),
                       ),
@@ -1403,7 +1464,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                             }
                           },
                           child: Text(outTime == null
-                              ? 'Set Out'
+                              ? _tr('Set Out', 'आउट चुनें')
                               : 'Out: ${_fmt24Hour(outTime!.hour, outTime!.minute)}'),
                         ),
                       ),
@@ -1413,18 +1474,18 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                   TextField(
                     controller: breakCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Break Duration (minutes)',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: _tr('Break Duration (minutes)', 'ब्रेक (मिनट)'),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: remarksCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Remarks (e.g. Forgot phone / Approved leave)',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: _tr('Remarks', 'टिप्पणी'),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
@@ -1433,7 +1494,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(_tr('Cancel', 'रद्द करें')),
             ),
             FilledButton(
               onPressed: () async {
@@ -1466,9 +1527,10 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 );
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
-                _toast('Updated attendance for ${emp.fullName}');
+                _toast(_tr('Updated attendance for ${emp.fullName}',
+                    '${emp.fullName} की हाज़िरी अपडेट हुई।'));
               },
-              child: const Text('Save Entry'),
+              child: Text(_tr('Save Entry', 'सेव करें')),
             ),
           ],
         ),
