@@ -10,7 +10,6 @@ import '../services/store_service.dart';
 
 class StaffFormSheets {
   static const Color _teal = Color(0xFF0B5E58);
-  static const Color _navy = Color(0xFF1E3A5F);
 
   static String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
@@ -95,7 +94,9 @@ class StaffFormSheets {
         builder: (ctx, setDialogState) => AlertDialog(
           title: Row(
             children: [
-              Expanded(child: Text('${_tr("Reset PIN", "PIN रीसेट")} — ${emp.fullName}')),
+              Expanded(
+                  child: Text(
+                      '${_tr("Reset PIN", "PIN रीसेट")} — ${emp.fullName}')),
               IconButton(
                 icon: const Icon(Icons.close_rounded),
                 onPressed: () => Navigator.of(ctx).pop(),
@@ -114,7 +115,8 @@ class StaffFormSheets {
                   LengthLimitingTextInputFormatter(6),
                 ],
                 decoration: InputDecoration(
-                  labelText: '${_tr("New 4–6 Digit PIN", "नया 4–6 अंकों का PIN")} *',
+                  labelText:
+                      '${_tr("New 4–6 Digit PIN", "नया 4–6 अंकों का PIN")} *',
                   border: const OutlineInputBorder(),
                 ),
               ),
@@ -155,7 +157,9 @@ class StaffFormSheets {
                             '${emp.fullName} का PIN बदला गया।'));
                       }
                     },
-              child: Text(saving ? _tr('Saving...', 'सेव...') : _tr('Save New PIN', 'PIN सेव करें')),
+              child: Text(saving
+                  ? _tr('Saving...', 'सेव...')
+                  : _tr('Save New PIN', 'PIN सेव करें')),
             ),
           ],
         ),
@@ -188,7 +192,8 @@ class StaffFormSheets {
           );
 
           return AlertDialog(
-            title: Text('${_tr("Salary Increment", "वेतन वृद्धि")} — ${emp.fullName}'),
+            title: Text(
+                '${_tr("Salary Increment", "वेतन वृद्धि")} — ${emp.fullName}'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -196,7 +201,8 @@ class StaffFormSheets {
                   TextField(
                     controller: dateCtrl,
                     decoration: InputDecoration(
-                      labelText: _tr('Effective Date (YYYY-MM-DD)', 'लागू तारीख'),
+                      labelText:
+                          _tr('Effective Date (YYYY-MM-DD)', 'लागू तारीख'),
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -206,7 +212,8 @@ class StaffFormSheets {
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setDialogState(() {}),
                     decoration: InputDecoration(
-                      labelText: _tr('New Monthly Base Salary (₹)', 'नया मासिक वेतन (₹)'),
+                      labelText: _tr(
+                          'New Monthly Base Salary (₹)', 'नया मासिक वेतन (₹)'),
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -218,7 +225,8 @@ class StaffFormSheets {
                     ),
                     child: Text(
                       '₹${autoOt.toStringAsFixed(1)}/hr',
-                      style: const TextStyle(fontWeight: FontWeight.w600, color: _teal),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600, color: _teal),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -278,7 +286,8 @@ class StaffFormSheets {
 
     final defaultShift = shifts.isNotEmpty ? shifts.first : null;
     final otCtrl = TextEditingController(
-      text: computeAutoOtRate(store: store, monthlySalary: 12000, shift: defaultShift)
+      text: computeAutoOtRate(
+              store: store, monthlySalary: 12000, shift: defaultShift)
           .toStringAsFixed(1),
     );
     final graceCtrl =
@@ -329,7 +338,8 @@ class StaffFormSheets {
                     Expanded(
                       child: Text(
                         _tr('Add New Staff Member', 'नया स्टाफ़ जोड़ें'),
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                     ),
                     IconButton(
@@ -401,9 +411,12 @@ class StaffFormSheets {
                             context: ctx,
                             initialDate: joinDateObj,
                             firstDate: DateTime(2015),
-                            lastDate: DateTime.now().add(const Duration(days: 60)),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 60)),
                           );
-                          if (picked != null) setModalState(() => joinDateObj = picked);
+                          if (picked != null) {
+                            setModalState(() => joinDateObj = picked);
+                          }
                         },
                         icon: const Icon(Icons.event_available_rounded, size: 17),
                         label: Text(
@@ -421,10 +434,13 @@ class StaffFormSheets {
                             firstDate: DateTime(1955),
                             lastDate: DateTime.now(),
                           );
-                          if (picked != null) setModalState(() => dobObj = picked);
+                          if (picked != null) {
+                            setModalState(() => dobObj = picked);
+                          }
                         },
                         icon: const Icon(Icons.cake_outlined, size: 17),
-                        label: Text(dobObj == null ? 'DOB' : 'DOB: ${_fmtDate(dobObj!)}'),
+                        label: Text(
+                            dobObj == null ? 'DOB' : 'DOB: ${_fmtDate(dobObj!)}'),
                       ),
                     ),
                   ],
@@ -434,15 +450,19 @@ class StaffFormSheets {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        initialValue: role,
+                        value: role,
                         decoration: InputDecoration(
                           labelText: _tr('Role', 'पद'),
                           border: const OutlineInputBorder(),
                         ),
                         items: [
-                          DropdownMenuItem(value: 'employee', child: Text(_tr('Staff', 'स्टाफ़'))),
+                          DropdownMenuItem(
+                              value: 'employee',
+                              child: Text(_tr('Staff', 'स्टाफ़'))),
                           if (isAdmin)
-                            DropdownMenuItem(value: 'manager', child: Text(_tr('Manager', 'मैनेजर'))),
+                            DropdownMenuItem(
+                                value: 'manager',
+                                child: Text(_tr('Manager', 'मैनेजर'))),
                         ],
                         onChanged: (v) {
                           if (v != null) setModalState(() => role = v);
@@ -452,7 +472,7 @@ class StaffFormSheets {
                     const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonFormField<int>(
-                        initialValue: weeklyOff,
+                        value: weeklyOff,
                         decoration: InputDecoration(
                           labelText: _tr('Weekly Off', 'साप्ताहिक छुट्टी'),
                           border: const OutlineInputBorder(),
@@ -477,7 +497,7 @@ class StaffFormSheets {
                 if (shifts.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    initialValue: shiftId,
+                    value: shiftId,
                     decoration: InputDecoration(
                       labelText: _tr('Assigned Shift', 'शिफ़्ट'),
                       border: const OutlineInputBorder(),
@@ -531,14 +551,16 @@ class StaffFormSheets {
                     store: store,
                     ctrl: graceCtrl,
                     isCustom: isCustomGrace,
-                    onToggle: () => setModalState(() => isCustomGrace = !isCustomGrace),
+                    onToggle: () =>
+                        setModalState(() => isCustomGrace = !isCustomGrace),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: openingAdvCtrl,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
-                      labelText: _tr('Opening Advance (₹)', 'शुरुआती एडवांस (₹)'),
+                      labelText:
+                          _tr('Opening Advance (₹)', 'शुरुआती एडवांस (₹)'),
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -570,14 +592,16 @@ class StaffFormSheets {
                                     userCtrl.text.trim().isEmpty ||
                                     pinCtrl.text.trim().length < 4) {
                                   onToast(
-                                    _tr('Enter Full Name, Username, and 4–6 digit PIN.',
+                                    _tr(
+                                        'Enter Full Name, Username, and 4–6 digit PIN.',
                                         'पूरा नाम, यूज़रनेम और 4–6 अंकों का PIN दर्ज करें।'),
                                     isError: true,
                                   );
                                   return;
                                 }
                                 setModalState(() => saving = true);
-                                final salary = double.tryParse(salaryCtrl.text) ?? 0.0;
+                                final salary =
+                                    double.tryParse(salaryCtrl.text) ?? 0.0;
                                 ShiftModel? matched;
                                 for (final s in shifts) {
                                   if (s.shiftId == shiftId) matched = s;
@@ -599,7 +623,9 @@ class StaffFormSheets {
                                   fullName: nameCtrl.text.trim(),
                                   username: userCtrl.text.trim().toLowerCase(),
                                   mobileNumber: mobileCtrl.text.trim(),
-                                  dateOfBirth: dobObj != null ? _fmtDate(dobObj!) : null,
+                                  dateOfBirth: dobObj != null
+                                      ? _fmtDate(dobObj!)
+                                      : null,
                                   role: role,
                                   isTestAccount: isTestUser,
                                   shiftId: shiftId,
@@ -616,7 +642,8 @@ class StaffFormSheets {
                                   newEmployee: newEmp,
                                   pin: pinCtrl.text.trim(),
                                   openingAdvanceAmount:
-                                      double.tryParse(openingAdvCtrl.text) ?? 0.0,
+                                      double.tryParse(openingAdvCtrl.text) ??
+                                          0.0,
                                 );
                                 if (!ctx.mounted) return;
                                 setModalState(() => saving = false);
@@ -686,7 +713,8 @@ class StaffFormSheets {
       for (final s in shifts) {
         if (s.shiftId == shiftId) matched = s;
       }
-      return computeAutoOtRate(store: store, monthlySalary: sal, shift: matched);
+      return computeAutoOtRate(
+          store: store, monthlySalary: sal, shift: matched);
     }
 
     showModalBottomSheet<void>(
@@ -713,7 +741,8 @@ class StaffFormSheets {
                       Expanded(
                         child: Text(
                           '${_tr("Edit", "बदलें")} ${emp.fullName}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold),
                         ),
                       ),
                       IconButton(
@@ -724,13 +753,14 @@ class StaffFormSheets {
                   ),
                   const SizedBox(height: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE6F4F1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '@${emp.username} • ${emp.storeCode}',
+                      '@${emp.username} •${emp.storeCode}',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -765,11 +795,15 @@ class StaffFormSheets {
                               context: ctx,
                               initialDate: joinDateObj,
                               firstDate: DateTime(2015),
-                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 60)),
                             );
-                            if (picked != null) setModalState(() => joinDateObj = picked);
+                            if (picked != null) {
+                              setModalState(() => joinDateObj = picked);
+                            }
                           },
-                          icon: const Icon(Icons.event_available_rounded, size: 17),
+                          icon: const Icon(Icons.event_available_rounded,
+                              size: 17),
                           label: Text(_fmtPrettyDateKey(_fmtDate(joinDateObj))),
                         ),
                       ),
@@ -783,10 +817,13 @@ class StaffFormSheets {
                               firstDate: DateTime(1955),
                               lastDate: DateTime.now(),
                             );
-                            if (picked != null) setModalState(() => dobObj = picked);
+                            if (picked != null) {
+                              setModalState(() => dobObj = picked);
+                            }
                           },
                           icon: const Icon(Icons.cake_outlined, size: 17),
-                          label: Text(dobObj == null ? 'DOB' : _fmtDate(dobObj!)),
+                          label: Text(
+                              dobObj == null ? 'DOB' : _fmtDate(dobObj!)),
                         ),
                       ),
                     ],
@@ -797,32 +834,43 @@ class StaffFormSheets {
                       if (isAdmin && emp.uid != currentUser.uid)
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            initialValue: role,
+                            value: role,
                             decoration: InputDecoration(
                               labelText: _tr('Role', 'पद'),
                               border: const OutlineInputBorder(),
                             ),
                             items: [
-                              DropdownMenuItem(value: 'employee', child: Text(_tr('Staff', 'स्टाफ़'))),
-                              DropdownMenuItem(value: 'manager', child: Text(_tr('Manager', 'मैनेजर'))),
+                              DropdownMenuItem(
+                                  value: 'employee',
+                                  child: Text(_tr('Staff', 'स्टाफ़'))),
+                              DropdownMenuItem(
+                                  value: 'manager',
+                                  child: Text(_tr('Manager', 'मैनेजर'))),
                             ],
                             onChanged: (v) {
                               if (v != null) setModalState(() => role = v);
                             },
                           ),
                         ),
-                      if (isAdmin && emp.uid != currentUser.uid) const SizedBox(width: 10),
+                      if (isAdmin && emp.uid != currentUser.uid)
+                        const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: status,
+                          value: status,
                           decoration: InputDecoration(
                             labelText: _tr('Status', 'स्थिति'),
                             border: const OutlineInputBorder(),
                           ),
                           items: [
-                            DropdownMenuItem(value: 'active', child: Text(_tr('Active', 'सक्रिय'))),
-                            DropdownMenuItem(value: 'on_hold', child: Text(_tr('On Hold', 'होल्ड'))),
-                            DropdownMenuItem(value: 'separated', child: Text(_tr('Relieved', 'मुक्त'))),
+                            DropdownMenuItem(
+                                value: 'active',
+                                child: Text(_tr('Active', 'सक्रिय'))),
+                            DropdownMenuItem(
+                                value: 'on_hold',
+                                child: Text(_tr('On Hold', 'होल्ड'))),
+                            DropdownMenuItem(
+                                value: 'separated',
+                                child: Text(_tr('Relieved', 'मुक्त'))),
                           ],
                           onChanged: (v) {
                             if (v != null) setModalState(() => status = v);
@@ -839,17 +887,21 @@ class StaffFormSheets {
                           context: ctx,
                           initialDate: lastWorkDateObj,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 60)),
+                          lastDate:
+                              DateTime.now().add(const Duration(days: 60)),
                         );
-                        if (picked != null) setModalState(() => lastWorkDateObj = picked);
+                        if (picked != null) {
+                          setModalState(() => lastWorkDateObj = picked);
+                        }
                       },
-                      icon: const Icon(Icons.exit_to_app_rounded, size: 17, color: Colors.red),
+                      icon: const Icon(Icons.exit_to_app_rounded,
+                          size: 17, color: Colors.red),
                       label: Text(_fmtPrettyDateKey(_fmtDate(lastWorkDateObj))),
                     ),
                   ],
                   const SizedBox(height: 10),
                   DropdownButtonFormField<int>(
-                    initialValue: weeklyOff,
+                    value: weeklyOff,
                     decoration: InputDecoration(
                       labelText: _tr('Weekly Off', 'साप्ताहिक छुट्टी'),
                       border: const OutlineInputBorder(),
@@ -871,7 +923,7 @@ class StaffFormSheets {
                   if (shifts.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: shiftId,
+                      value: shiftId,
                       decoration: InputDecoration(
                         labelText: _tr('Assigned Shift', 'शिफ़्ट'),
                         border: const OutlineInputBorder(),
@@ -911,7 +963,8 @@ class StaffFormSheets {
                             ),
                             child: Text(
                               '₹${autoOt.toStringAsFixed(1)}/hr',
-                              style: const TextStyle(fontWeight: FontWeight.w600, color: _teal),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600, color: _teal),
                             ),
                           ),
                         ),
@@ -922,7 +975,8 @@ class StaffFormSheets {
                       store: store,
                       ctrl: graceCtrl,
                       isCustom: isCustomGrace,
-                      onToggle: () => setModalState(() => isCustomGrace = !isCustomGrace),
+                      onToggle: () =>
+                          setModalState(() => isCustomGrace = !isCustomGrace),
                     ),
                   ],
                   if (isAdmin && emp.uid != currentUser.uid)
@@ -950,8 +1004,9 @@ class StaffFormSheets {
                               ? null
                               : () async {
                                   setModalState(() => saving = true);
-                                  final salary = double.tryParse(salaryCtrl.text) ??
-                                      emp.monthlyBaseSalary;
+                                  final salary =
+                                      double.tryParse(salaryCtrl.text) ??
+                                          emp.monthlyBaseSalary;
                                   final graceVal = isCustomGrace
                                       ? (int.tryParse(graceCtrl.text) ??
                                           store.defaultMonthlyGraceMinutes)
@@ -966,7 +1021,9 @@ class StaffFormSheets {
                                         : nameCtrl.text.trim(),
                                     username: emp.username,
                                     mobileNumber: mobileCtrl.text.trim(),
-                                    dateOfBirth: dobObj != null ? _fmtDate(dobObj!) : null,
+                                    dateOfBirth: dobObj != null
+                                        ? _fmtDate(dobObj!)
+                                        : null,
                                     photoBase64: emp.photoBase64,
                                     role: role,
                                     isTestAccount: isTestUser,
@@ -975,10 +1032,12 @@ class StaffFormSheets {
                                     weeklyPaidOffDay: weeklyOff,
                                     monthlyBaseSalary: salary,
                                     payrollTypeOverride: 'monthly',
-                                    payrollDivisorOverride: emp.payrollDivisorOverride,
+                                    payrollDivisorOverride:
+                                        emp.payrollDivisorOverride,
                                     otHourlyRate: currentAutoOt(),
                                     otRateMode: 'auto',
-                                    extraPayDayMultiplier: emp.extraPayDayMultiplier,
+                                    extraPayDayMultiplier:
+                                        emp.extraPayDayMultiplier,
                                     monthlyGraceMinutes: graceVal,
                                     punchMode: emp.punchMode,
                                     boundDeviceId: emp.boundDeviceId,
@@ -995,13 +1054,17 @@ class StaffFormSheets {
                                     customAuthSecret: emp.customAuthSecret,
                                     salaryHistory: emp.salaryHistory,
                                   );
-                                  await storeService.updateEmployeeProfile(updated);
+                                  await storeService
+                                      .updateEmployeeProfile(updated);
                                   if (!ctx.mounted) return;
                                   Navigator.of(ctx).pop();
-                                  onToast(_tr('Saved changes for ${updated.fullName}',
+                                  onToast(_tr(
+                                      'Saved changes for ${updated.fullName}',
                                       '${updated.fullName} के बदलाव सेव हुए।'));
                                 },
-                          child: Text(saving ? _tr('Saving...', 'सेव...') : _tr('Save Changes', 'सेव करें')),
+                          child: Text(saving
+                              ? _tr('Saving...', 'सेव...')
+                              : _tr('Save Changes', 'सेव करें')),
                         ),
                       ),
                     ],
