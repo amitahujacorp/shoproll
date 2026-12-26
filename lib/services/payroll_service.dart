@@ -266,7 +266,7 @@ class PayrollService {
         .collection('advance_loans');
 
     final AdvanceLoanModel targetLoan;
-    final DocumentReference> loanRef;
+    late final DocumentReference> loanRef;
 
     if (existingActiveLoan != null && existingActiveLoan.status != 'closed') {
       loanRef = loansCol.doc(existingActiveLoan.loanId);
