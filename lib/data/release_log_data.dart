@@ -76,4 +76,36 @@ const List<ReleaseLogEntry> kShopRollReleases = [
       'हॉलिडे कैलेंडर को बॉटम-शीट ड्रॉअर में बदला गया और Auto-OT संपादन बहाल किया गया',
     ],
   ),
+  ReleaseLogEntry(
+    version: 'v0.5.8',
+    date: '2026-12-18',
+    title: 'Unified Monthly Fixed Payroll & Auto-Logout',
+    titleHi: 'एकीकृत मासिक वेतन और ऑटो-लॉगआउट',
+    items: [
+      'Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate',
+      'Added 15-minute inactivity auto-logout for employee accounts',
+      'Added last-used store code prefill on login and multi-store support',
+    ],
+    itemsHi: [
+      'शिफ़्ट-आधारित सीमाओं और एडमिन-अनुमोदित OT के साथ मासिक वेतन प्रणाली',
+      'कर्मचारी खातों के लिए 15 मिनट निष्क्रियता के बाद ऑटो-लॉगआउट',
+      'लॉगिन पर अंतिम स्टोर कोड प्रीफ़िल और मल्टी-स्टोर सहायता',
+    ],
+  ),
+  ReleaseLogEntry(
+    version: 'v0.5.7',
+    date: '2026-12-10',
+    title: 'Staff Payroll Privacy, Device Binding & On-Hold Status',
+    titleHi: 'वेतन गोपनीयता, फ़ोन बाइंडिंग और ऑन-होल्ड स्थिति',
+    items: [
+      'Moved employee payroll to a private My Payroll tab with PDF payslips and CSV/JSON backup flows',
+      'Added phone-binding approval requests, overtime review dialogs, and CI/CD APK build stability',
+      'Added open-ended On Hold status for staff with no fixed return date',
+    ],
+    itemsHi: [
+      'कर्मचारियों के लिए निजी My Payroll टैब, PDF पे-स्लिप और CSV/JSON बैकअप',
+      'फ़ोन बाइंडिंग मंज़ूरी, ओवरटाइम समीक्षा और CI/CD APK बिल्ड सुधार',
+      'बिना तय वापसी तिथि वाले स्टाफ़ के लिए On Hold स्थिति',
+    ],
+  ),
 ];
