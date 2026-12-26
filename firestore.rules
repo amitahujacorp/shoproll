@@ -36,14 +36,9 @@ service cloud.firestore {
 
     // Users collection
     match /users/{uid} {
-      // Allow login lookup & same-store visibility
       allow read: if isSignedIn();
-
-      // Store registration or Admin creating staff
       allow create: if isSignedIn();
 
-      // Admin can edit any staff in their store; Manager cannot touch salaryHistory or role;
-      // Employees can only update their own pending device binding request
       allow update: if isSignedIn() && (
         isStoreAdmin(resource.data.storeId) ||
         (
@@ -78,8 +73,7 @@ service cloud.firestore {
         allow write: if isStoreAdminOrManager(storeId);
       }
 
-      // Attendance: staff can only create/update their own un-locked record;
-      // Admin/Manager can edit any record in their store
+      // Attendance
       match /attendance/{recordId} {
         allow read: if isSignedIn() && (
           isStoreAdminOrManager(storeId) ||
@@ -99,8 +93,7 @@ service cloud.firestore {
         allow delete: if isStoreAdmin(storeId);
       }
 
-      // Transactions (Advances / Bonuses / Deductions): Admin & Manager only;
-      // loan_rec_* salary deductions are strictly Admin-only
+      // Transactions: loan_rec_* salary deductions are Admin-only
       match /transactions/{txId} {
         allow read: if isSignedIn() && (
           isStoreAdminOrManager(storeId) ||
@@ -116,25 +109,16 @@ service cloud.firestore {
         );
       }
 
-      // Loans (Revolving / Top-Up): Admin-only write, owner/staff read
+      // Loans & Monthly Loan Ledger: strictly Admin-only (hidden from employees & managers)
       match /advance_loans/{loanId} {
-        allow read: if isSignedIn() && (
-          isStoreAdminOrManager(storeId) ||
-          resource.data.uid == request.auth.uid
-        );
-        allow write: if isStoreAdmin(storeId);
+        allow read, write: if isStoreAdmin(storeId);
       }
 
-      // Monthly Loan Ledger: Admin-only write, owner/staff read
       match /loan_ledger/{entryId} {
-        allow read: if isSignedIn() && (
-          isStoreAdminOrManager(storeId) ||
-          resource.data.uid == request.auth.uid
-        );
-        allow write: if isStoreAdmin(storeId);
+        allow read, write: if isStoreAdmin(storeId);
       }
 
-      // Locked Payroll Snapshots: Admin-only write
+      // Locked Payroll Snapshots: Admin-only write; staff read if store setting permits
       match /payroll_snapshots/{snapshotId} {
         allow read: if isSignedIn() && (
           isStoreAdminOrManager(storeId) ||
