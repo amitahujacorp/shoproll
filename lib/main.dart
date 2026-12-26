@@ -18,7 +18,7 @@ import 'services/auth_service.dart';
 import 'services/store_service.dart';
 import 'widgets/inactivity_guard.dart';
 
-const String kAppVersion = 'v0.6.0';
+const String kAppVersion = 'v0.7.0';
 
 class AppLogEntry {
   final DateTime timestamp;
@@ -427,6 +427,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
 
   void _showHelpGuide(BuildContext context, {required bool isAdminOrMgr}) {
     String selectedTopic = 'all';
+    bool hindi = false;
+
+    String tr(String en, String hi) => hindi ? hi : en;
 
     showModalBottomSheet<void>(
       context: context,
@@ -438,8 +441,43 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          final capsuleGlossaryCard = _helpSectionCard(
+            accent: const Color(0xFF0F766E),
+            icon: Icons.label_important_outline_rounded,
+            title: tr(
+              'Attendance Capsule Meanings (P, H, Off, Net, Late In, Early Out, OT)',
+              'अटेंडेंस कार्ड का मतलब (P, H, Off, Net, Late In, Early Out, OT)',
+            ),
+            summary: tr(
+              'Quick dictionary for every summary badge in Payroll & My Payroll',
+              'पेरोल और माई पेरोल के हर बैज का आसान मतलब',
+            ),
+            points: hindi
+                ? const [
+                    'P (Present): पूरा शिफ़्ट दिन काम किया गया (1.0 दिन गिना जाता है)।',
+                    'H (Half Day): आधा शिफ़्ट दिन (हाज़िरी और ग्रेस पूल में 0.5 दिन गिना जाता है)।',
+                    'Off (Weekly Paid Off): आपकी हफ़्ते की तय पेड छुट्टी—इस दिन पंच-इन ज़रूरी नहीं और वेतन नहीं कटता।',
+                    'Ab (Absent): कार्यदिवस जिस पर कोई पंच-इन या मंज़ूर छुट्टी दर्ज नहीं हुई।',
+                    'Net (Net Worked Hours): पंच-इन से पंच-आउट तक का कुल समय, ब्रेक मिनट घटाने के बाद (जैसे 8.5h)।',
+                    'Late In (Nx • Ym): शिफ़्ट शुरू होने के बाद कितनी बार (Nx) और कुल कितने मिनट (Ym) देर से आए।',
+                    'Early Out (Nx • Ym): शिफ़्ट खत्म होने से पहले कितनी बार (Nx) और कुल कितने मिनट (Ym) जल्दी गए।',
+                    'OT (Overtime): शिफ़्ट समय के बाद किया गया अतिरिक्त काम जिसे एडमिन/मैनेजर ने मंज़ूर किया है।',
+                  ]
+                : const [
+                    'P (Present): Full qualifying shift worked (counts as 1.0 day).',
+                    'H (Half Day): Partial shift meeting half-day hours (counts as 0.5 day toward attendance & grace unlock).',
+                    'Off (Weekly Paid Off): Your scheduled weekly paid rest day—no punch-in required and full pay applies.',
+                    'Ab (Absent): A working day with no qualifying attendance or approved paid leave.',
+                    'Net (Net Worked Hours): Total time between Punch In and Punch Out minus break minutes (e.g., 8.5h).',
+                    'Late In (Nx • Ym): Number of times (Nx) and total minutes (Ym) you arrived after shift start.',
+                    'Early Out (Nx • Ym): Number of times (Nx) and total minutes (Ym) you punched out before shift end.',
+                    'OT (Overtime): Approved extra minutes worked past your shift end + buffer.',
+                  ],
+          );
+
           final sections = isAdminOrMgr
               ? <({String topic, Widget card})>[
+                  (topic: 'capsules', card: capsuleGlossaryCard),
                   (
                     topic: 'attendance',
                     card: _helpSectionCard(
@@ -449,9 +487,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       summary: 'Live check-ins, offline queue & shift timers',
                       points: const [
                         'Punch In Now checks store geofence GPS; if mobile data drops, punches queue locally and sync automatically.',
-                        'Start Break / End Break tracks lunch or tea breaks so those minutes are deducted from net worked hours.',
+                        'Punch Out asks for 1-tap confirmation with net worked hours so staff do not end a shift by mistake.',
+                        'Staff still clocked in 30+ minutes past shift end show an amber OVERDUE OUT badge on Today.',
                         'Tap the calendar edit icon on any staff row to fix missing punch-outs or mark Paid Off, Leave, or Absent.',
-                        'Use Timing on the date bar for same-day late openings, early closings, or paid store holidays.',
                       ],
                     ),
                   ),
@@ -460,13 +498,13 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     card: _helpSectionCard(
                       accent: _navy,
                       icon: Icons.payments_outlined,
-                      title: 'Monthly Fixed Payroll & Auto-OT',
-                      summary: 'Base pay, advances, PDF register & CSV',
+                      title: 'Monthly Fixed Payroll, WhatsApp & Auto-OT',
+                      summary: 'Base pay, advances, WhatsApp summary & PDF register',
                       points: const [
                         'All staff use Monthly Fixed Salary; full-day and half-day hour cutoffs are controlled per shift.',
                         'Auto-OT computes from Monthly Base Salary ÷ divisor days (30, calendar, or working days) ÷ shift hours.',
-                        'Use the floating Add Advance button to log advances, bonuses, deductions, or month-end round-offs.',
-                        'Tap any staff card to open Month Record for daily punches, grace pool meter, and individual PDF Slip.',
+                        'Tap any staff card to open Month Record for daily logs, PDF Slip, or 1-tap WhatsApp summary copy.',
+                        'Two employees can share the exact same Full Name; their unique @username keeps records separate.',
                       ],
                     ),
                   ),
@@ -486,19 +524,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     ),
                   ),
                   (
-                    topic: 'rules',
-                    card: _helpSectionCard(
-                      accent: const Color(0xFF6D28D9),
-                      icon: Icons.emoji_events_outlined,
-                      title: 'On-Time Milestone Bonus',
-                      summary: 'Cumulative punctuality rewards',
-                      points: const [
-                        'Counts cumulative Present days within the shift morning grace window (half days and manual edits do not count).',
-                        'Can reward bonus grace minutes or a per-day INR milestone, shown live in payroll previews.',
-                      ],
-                    ),
-                  ),
-                  (
                     topic: 'device',
                     card: _helpSectionCard(
                       accent: const Color(0xFF0F766E),
@@ -507,25 +532,35 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       summary: 'Approvals, store calendar & Day-1 launch',
                       points: const [
                         'The top-bar Bell icon groups pending OT approvals, phone-binding requests, birthdays, and missing punch-outs.',
-                        'Open Holidays & Custom Store Hours in Store & Shifts to launch the full-screen calendar drawer.',
+                        'Open Holidays & Custom Store Hours in Store & Shifts to launch the calendar drawer.',
                         'Export a .JSON backup before running Reset Test Data for Fresh Launch; test users can be deleted anytime.',
                       ],
                     ),
                   ),
                 ]
               : <({String topic, Widget card})>[
+                  (topic: 'capsules', card: capsuleGlossaryCard),
                   (
                     topic: 'attendance',
                     card: _helpSectionCard(
                       accent: _teal,
                       icon: Icons.login_rounded,
-                      title: 'Punching In, Breaks & Punching Out',
-                      summary: 'Your daily floor routine',
-                      points: const [
-                        'Stand inside the store area and tap Punch In Now. If network drops, your punch is saved and syncs later.',
-                        'Tap Start Break when stepping away and End Break when returning so net hours stay accurate.',
-                        'Tap Punch Out at closing. Extra time past your shift + buffer goes to Admin/Manager for OT approval.',
-                      ],
+                      title: tr(
+                        'Punching In, Breaks & Punching Out',
+                        'पंच-इन, ब्रेक और पंच-आउट नियम',
+                      ),
+                      summary: tr('Your daily floor routine', 'रोज़ाना दुकान की हाज़िरी'),
+                      points: hindi
+                          ? const [
+                              'दुकान के अंदर रहकर Punch In Now दबाएं। नेटवर्क कमज़ोर होने पर हाज़िरी सेव होकर अपने आप सिंक हो जाती है।',
+                              'चाय या लंच के लिए Start Break और लौटने पर End Break दबाएं ताकि सही Net घंटे जुड़ें।',
+                              'छुट्टी के समय Punch Out दबाने पर पहले कुल समय दिखेगा—पुष्टि करने पर ही शिफ़्ट बंद होगी।',
+                            ]
+                          : const [
+                              'Stand inside the store area and tap Punch In Now. If network drops, your punch is saved and syncs later.',
+                              'Tap Start Break when stepping away and End Break when returning so net hours stay accurate.',
+                              'Punch Out shows a confirmation popup with your worked time so you never end your shift by accident.',
+                            ],
                     ),
                   ),
                   (
@@ -533,13 +568,25 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     card: _helpSectionCard(
                       accent: _navy,
                       icon: Icons.account_balance_wallet_outlined,
-                      title: 'My Payroll, Privacy & PDF Slip',
-                      summary: 'Checking monthly attendance & pay',
-                      points: const [
-                        'Open the My Payroll tab to view Present, Half Day, Absent, Extra Hrs, and approved Overtime for any month.',
-                        'Amounts are masked by default—tap Show Amounts when you want to view your net figure.',
-                        'Tap Download PDF Payslip to save or print your monthly slip (when enabled by your store).',
-                      ],
+                      title: tr(
+                        'My Payroll, Privacy & PDF Slip',
+                        'माई पेरोल, गोपनीयता और PDF स्लिप',
+                      ),
+                      summary: tr(
+                        'Checking monthly attendance & pay',
+                        'महीने की हाज़िरी और वेतन देखना',
+                      ),
+                      points: hindi
+                          ? const [
+                              'My Payroll टैब में हर महीने के P, H, Off, Ab, Net घंटे, Late In, Early Out और Overtime देखें।',
+                              'राशि गोपनीयता के लिए छुपी रहती है—देखने के लिए Show दबाएं।',
+                              'Download PDF Payslip दबाकर अपनी मासिक पे-स्लिप डाउनलोड या प्रिंट करें।',
+                            ]
+                          : const [
+                              'Open My Payroll to view P, H, Off, Ab, Net hours, Late In, Early Out, and Overtime for any month.',
+                              'Amounts are masked by default—tap Show when you want to view your net figure.',
+                              'Tap Download PDF Payslip to save or print your monthly slip.',
+                            ],
                     ),
                   ),
                   (
@@ -547,25 +594,23 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     card: _helpSectionCard(
                       accent: const Color(0xFFB45309),
                       icon: Icons.hourglass_bottom_rounded,
-                      title: 'How Grace Pool Unlock Works',
-                      summary: 'Reaching your monthly grace allowance',
-                      points: const [
-                        'Your grace pool unlocks once Present + (0.5 × Half Day) reaches your store’s minimum day target.',
-                        'The banner in My Payroll counts down remaining days and switches to Used Today / Total Used / Remaining once unlocked.',
-                      ],
-                    ),
-                  ),
-                  (
-                    topic: 'rules',
-                    card: _helpSectionCard(
-                      accent: const Color(0xFF6D28D9),
-                      icon: Icons.emoji_events_outlined,
-                      title: 'On-Time Milestone Bonus',
-                      summary: 'Earning consistency rewards',
-                      points: const [
-                        'Arriving as Present within your shift’s morning grace builds toward the monthly on-time milestone.',
-                        'Half days and manual admin edits do not count toward the on-time milestone.',
-                      ],
+                      title: tr(
+                        'How Grace Pool Unlock Works',
+                        'ग्रेस पूल (छूट मिनट) कैसे खुलता है',
+                      ),
+                      summary: tr(
+                        'Reaching your monthly grace allowance',
+                        'मासिक छूट मिनट पाने की शर्त',
+                      ),
+                      points: hindi
+                          ? const [
+                              'जब आपकी हाज़िरी (Present + 0.5 × Half Day) स्टोर के तय दिनों तक पहुँचती है, तो ग्रेस पूल सक्रिय हो जाता है।',
+                              'ग्रेस पूल में Late In, Early Out और Break के मिनट गिने जाते हैं।',
+                            ]
+                          : const [
+                              'Your grace pool unlocks once Present + (0.5 × Half Day) reaches your store’s minimum day target.',
+                              'The banner in My Payroll counts down remaining days and shows remaining grace minutes once unlocked.',
+                            ],
                     ),
                   ),
                   (
@@ -573,13 +618,25 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     card: _helpSectionCard(
                       accent: const Color(0xFF0F766E),
                       icon: Icons.smartphone_rounded,
-                      title: 'Phone Binding, PIN & Auto-Logout',
-                      summary: 'Account security & troubleshooting',
-                      points: const [
-                        'Staff accounts bind to one approved phone; switching phones requires Admin approval.',
-                        'For security, employee sessions auto-sign out after 15 minutes of inactivity.',
-                        'If you forget your PIN or see a wrong punch/missing out, ask your Manager or Admin to fix it on Today.',
-                      ],
+                      title: tr(
+                        'Phone Binding, PIN & Auto-Logout',
+                        'फ़ोन लॉक, PIN और ऑटो-लॉगआउट',
+                      ),
+                      summary: tr(
+                        'Account security & troubleshooting',
+                        'खाता सुरक्षा और मदद',
+                      ),
+                      points: hindi
+                          ? const [
+                              'स्टाफ़ अकाउंट एक मंज़ूर फ़ोन से जुड़ा रहता है; नया फ़ोन बदलने पर एडमिन की मंज़ूरी ज़रूरी है।',
+                              'सुरक्षा के लिए 15 मिनट तक उपयोग न करने पर अकाउंट अपने आप लॉग-आउट हो जाता है।',
+                              'PIN भूलने या गलत पंच सुधारने के लिए मैनेजर या एडमिन से संपर्क करें।',
+                            ]
+                          : const [
+                              'Staff accounts bind to one approved phone; switching phones requires Admin approval.',
+                              'For security, employee sessions auto-sign out after 15 minutes of inactivity.',
+                              'If you forget your PIN or see a wrong punch/missing out, ask your Manager or Admin to fix it on Today.',
+                            ],
                     ),
                   ),
                 ];
@@ -590,7 +647,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
 
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.85,
+            initialChildSize: 0.86,
             minChildSize: 0.5,
             maxChildSize: 0.95,
             builder: (ctx, scrollCtrl) => Padding(
@@ -630,8 +687,10 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                             children: [
                               Text(
                                 isAdminOrMgr
-                                    ? 'Admin & Manager Help Center'
-                                    : 'Employee Help Center',
+                                    ? tr('Admin & Manager Help Center',
+                                        'एडमिन और मैनेजर सहायता केंद्र')
+                                    : tr('Employee Help Center',
+                                        'कर्मचारी सहायता केंद्र'),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 17,
@@ -639,15 +698,29 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                                 ),
                               ),
                               Text(
-                                isAdminOrMgr
-                                    ? 'Payroll, Grace Lock, Milestones & Store Controls'
-                                    : 'Punches, Grace Countdown, Payslips & Phone Lock',
+                                tr(
+                                  'Capsule meanings, punches, grace pool & payslips',
+                                  'P / Off / Net का मतलब, पंच नियम और पे-स्लिप',
+                                ),
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: Colors.white24,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: () =>
+                              setSheetState(() => hindi = !hindi),
+                          child: Text(
+                            hindi ? 'English' : 'हिंदी',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
                         IconButton(
@@ -663,12 +736,13 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final entry in const [
-                          ('all', 'All Topics'),
-                          ('attendance', 'Attendance'),
-                          ('payroll', 'Payroll'),
-                          ('rules', 'Grace & Bonus'),
-                          ('device', 'Account & Ops'),
+                        for (final entry in [
+                          ('all', tr('All Topics', 'सभी विषय')),
+                          ('capsules', tr('P / Off / Net Guide', 'P / Off / Net')),
+                          ('attendance', tr('Attendance', 'हाज़िरी')),
+                          ('payroll', tr('Payroll', 'पेरोल')),
+                          ('rules', tr('Grace & Bonus', 'ग्रेस व बोनस')),
+                          ('device', tr('Account & Ops', 'खाता व नियम')),
                         ]) ...[
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
@@ -776,7 +850,27 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     );
   }
 
-  void _showVersionLog(BuildContext context) {
+  void _showVersionLog(BuildContext context, {required bool isAdminOrMgr}) {
+    if (!isAdminOrMgr) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('ShopRoll App Version'),
+          content: const Text(
+            'Current Version: $kAppVersion',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -787,9 +881,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
       ),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.72,
+        initialChildSize: 0.78,
         minChildSize: 0.4,
-        maxChildSize: 0.9,
+        maxChildSize: 0.92,
         builder: (ctx, scrollCtrl) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
@@ -812,7 +906,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
-                      'ShopRoll Release Log',
+                      'ShopRoll Release Log (Admin)',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -833,8 +927,28 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                   children: [
                     _changelogCard(
                       version: kAppVersion,
-                      title: 'Modern UI, Grace Countdown & Milestone Bonus',
+                      title: 'Late In / Early Out Capsules, Bilingual Switch & Help Guide',
                       highlight: true,
+                      items: const [
+                        'Added Late In (count + mins) and Early Out (count + mins) capsules on both Admin Payroll and Employee My Payroll screens',
+                        'Added P, H, Off, Ab, Net, Late In, Early Out, and OT definitions in UI guide & Help Center',
+                        'Added simple English / Hindi (हिंदी) communication toggle across Payroll, My Payroll & Help',
+                        'Added duplicate Full Name support with @username disambiguation pills on Staff & Payroll',
+                        'Restricted employee version dialog to version number only while keeping full changelog for Admins',
+                      ],
+                    ),
+                    _changelogCard(
+                      version: 'v0.6.5',
+                      title: 'Floor Safeguards, PWA Shell & Security Rules',
+                      items: const [
+                        'Added 1-tap Punch Out confirmation dialog and amber OVERDUE OUT badge past shift end + 30m',
+                        'Added 1-tap WhatsApp summary copy button in Payroll Month Record',
+                        'Added web/index.html, web/manifest.json, and root firestore.rules',
+                      ],
+                    ),
+                    _changelogCard(
+                      version: 'v0.6.0',
+                      title: 'Modern UI, Grace Countdown & Milestone Bonus',
                       items: const [
                         'Applied #0B5E58 → #1E3A5F gradient UI across Payroll, Staff, Today, Settings, Auth & Help',
                         'Added lock-gated grace pool deductions & adjustable min days (half day = 0.5)',
@@ -849,15 +963,6 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                         'Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate',
                         'Added 15-minute inactivity auto-logout for employee accounts',
                         'Added last-used store code prefill on login',
-                      ],
-                    ),
-                    _changelogCard(
-                      version: 'v0.5.7',
-                      title: 'Staff Payroll Privacy & On-Hold Status',
-                      items: const [
-                        'Moved employee payroll to a private My Payroll tab with hide/show toggle',
-                        'Open-ended On Hold status for staff with no fixed return date',
-                        'Case-insensitive username lookup & extreme-late safeguard',
                       ],
                     ),
                   ],
@@ -1422,9 +1527,14 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Release Log ($kAppVersion)',
+                            tooltip: isAdminOrMgr
+                                ? 'Release Log ($kAppVersion)'
+                                : 'App Version ($kAppVersion)',
                             icon: const Icon(Icons.info_outline_rounded),
-                            onPressed: () => _showVersionLog(context),
+                            onPressed: () => _showVersionLog(
+                              context,
+                              isAdminOrMgr: isAdminOrMgr,
+                            ),
                           ),
                           IconButton(
                             tooltip: 'Sign Out',
