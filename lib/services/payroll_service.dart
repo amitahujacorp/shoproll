@@ -145,10 +145,6 @@ class PayrollService {
     });
   }
 
-  /// Locks the month payroll AND finalizes every active loan for [monthKey]:
-  /// if no deduction was pressed for that month, recovery stays 0, interest
-  /// accrues on the remaining balance (unless skipped), and the balance carries
-  /// forward to the next month.
   Future<void> lockMonthPayroll({
     required StoreModel store,
     required String monthKey,
@@ -286,9 +282,6 @@ class PayrollService {
         .delete();
   }
 
-  /// Creates a new revolving loan OR appends a top-up to an existing active loan.
-  /// Never auto-deducts from monthly salary—deductions happen only when Admin
-  /// presses the explicit Deduct from Salary button.
   Future<AdvanceLoanModel> createOrTopUpLoan({
     required StoreModel store,
     required EmployeeModel employee,
@@ -382,9 +375,6 @@ class PayrollService {
     return targetLoan;
   }
 
-  /// Explicit Admin action: deducts [deductAmount] from the employee's salary
-  /// for [monthKey], strictly capped so take-home pay never turns negative and
-  /// recovery never exceeds available loan balance.
   Future<void> applySalaryLoanDeduction({
     required StoreModel store,
     required AdvanceLoanModel loan,
@@ -424,9 +414,6 @@ class PayrollService {
     );
   }
 
-  /// Upserts a single month's loan ledger entry, syncs the deterministic
-  /// salary deduction transaction (never double-counting), and replays
-  /// subsequent unlocked months chronologically.
   Future<void> upsertLoanMonthEntry({
     required StoreModel store,
     required AdvanceLoanModel loan,
@@ -538,8 +525,6 @@ class PayrollService {
     await batch.commit();
   }
 
-  /// Applies a final waiver / settlement discount in [monthKey] while
-  /// preserving any top-ups or salary deductions already recorded in [monthKey].
   Future<void> closeLoanWithWaiver({
     required StoreModel store,
     required AdvanceLoanModel loan,
@@ -877,9 +862,18 @@ class PayrollService {
     final parts = monthKey.split('-');
     final year = int.tryParse(parts[0]) ?? now.year;
     final month = int.tryParse(parts[1]) ?? now.month;
-    final lastDayToCount = (year == now.year && month == now.month)
-        ? now.day
-        : DateTime(year, month + 1, 0).day;
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final lastDayToCount =
+        (year == now.year && month == now.month) ? now.day : daysInMonth;
+
+    final monthStartKey =
+        '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-01';
+    final monthEndKey =
+        '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${daysInMonth.toString().padLeft(2, '0')}';
+    final isFullTenureMonth = effectiveJoinDate.compareTo(monthStartKey) <= 0 &&
+        (emp.lastWorkingDate == null ||
+            emp.lastWorkingDate!.isEmpty ||
+            emp.lastWorkingDate!.compareTo(monthEndKey) >= 0);
 
     int autoOffAndHolidayCount = 0;
 
@@ -951,8 +945,16 @@ class PayrollService {
     final chargeableShortfallMins =
         (poolUsedMins - effectivePool).clamp(0, 100000);
 
-    final exactBasePay = (payableDays * perDayRate) +
-        (subHalfHourlyCreditHours * hourlyBaseRate);
+    // Deduction-based fixed-30 for full-tenure months: 30- and 31-day full
+    // months pay exact monthlyBaseSalary, while absences/half-days deduct 1/30.
+    final useDeductionBase =
+        store.payrollDivisorMode == 'fixed_30' && isFullTenureMonth;
+    final exactBasePay = useDeductionBase
+        ? ((emp.monthlyBaseSalary - ((absentDays + (halfDays * 0.5)) * perDayRate))
+                .clamp(0.0, emp.monthlyBaseSalary)) +
+            (subHalfHourlyCreditHours * hourlyBaseRate)
+        : (payableDays * perDayRate) +
+            (subHalfHourlyCreditHours * hourlyBaseRate);
     final exactWeeklyOffExtraPay =
         weeklyOffExtraHours * hourlyBaseRate * store.extraPayMultiplier;
     final exactOvertimePay = (approvedOtMins / 60.0) * hourlyBaseRate;
