@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/advance_loan_model.dart';
 import '../models/attendance_model.dart';
 import '../models/employee_model.dart';
 import '../models/payroll_models.dart';
@@ -121,11 +122,14 @@ class PayrollMonthRecordSheet {
     required BuildContext context,
     required StoreModel store,
     required PayrollService payrollService,
+    required String loggedBy,
     required bool canLogTx,
+    required bool isAdmin,
     required EmployeeModel emp,
     required MonthlyPayslipSummary slip,
     required String monthKey,
     required bool isMonthLocked,
+    AdvanceLoanModel? activeLoan,
     required List<AttendanceModel> empAttendance,
     required List<StaffTransactionModel> empTransactions,
     required VoidCallback onAddEntry,
@@ -171,9 +175,9 @@ class PayrollMonthRecordSheet {
       ),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.84,
+        initialChildSize: 0.86,
         minChildSize: 0.5,
-        maxChildSize: 0.95,
+        maxChildSize: 0.96,
         builder: (ctx, scrollCtrl) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
@@ -370,7 +374,7 @@ class PayrollMonthRecordSheet {
                       empTransactions: empTransactions,
                     ),
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                    label: Text(_tr('PDF Slip', 'PDF पर्ची')),
+                    label: Text(_tr('Salary PDF', 'वेतन PDF')),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -401,6 +405,17 @@ class PayrollMonthRecordSheet {
                 child: ListView(
                   controller: scrollCtrl,
                   children: [
+                    if (activeLoan != null)
+                      _LoanLedgerCard(
+                        store: store,
+                        payrollService: payrollService,
+                        loan: activeLoan,
+                        monthKey: monthKey,
+                        isMonthLocked: isMonthLocked,
+                        isAdmin: isAdmin,
+                        loggedBy: loggedBy,
+                        onToast: onToast,
+                      ),
                     if (slip.shortfallPenalty > 0)
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -601,6 +616,297 @@ class PayrollMonthRecordSheet {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LoanLedgerCard extends StatefulWidget {
+  final StoreModel store;
+  final PayrollService payrollService;
+  final AdvanceLoanModel loan;
+  final String monthKey;
+  final bool isMonthLocked;
+  final bool isAdmin;
+  final String loggedBy;
+  final void Function(String msg, {bool isError}) onToast;
+
+  const _LoanLedgerCard({
+    required this.store,
+    required this.payrollService,
+    required this.loan,
+    required this.monthKey,
+    required this.isMonthLocked,
+    required this.isAdmin,
+    required this.loggedBy,
+    required this.onToast,
+  });
+
+  @override
+  State<_LoanLedgerCard> createState() => _LoanLedgerCardState();
+}
+
+class _LoanLedgerCardState extends State<_LoanLedgerCard> {
+  static const Color _teal = Color(0xFF0B5E58);
+  static const Color _navy = Color(0xFF1E3A5F);
+  static const Color _surfaceBorder = Color(0xFFD6E2DF);
+
+  late final TextEditingController _recoveryCtrl;
+  late final TextEditingController _cashCtrl;
+  late final TextEditingController _rateCtrl;
+  late final TextEditingController _waiverCtrl;
+  bool _skipInterest = false;
+  bool _hydratedMonth = false;
+  bool _saving = false;
+
+  String _tr(String en, String hi) => appLocaleController.tr(en, hi);
+
+  @override
+  void initState() {
+    super.initState();
+    _recoveryCtrl = TextEditingController(
+      text: widget.loan.defaultMonthlyRecovery.toStringAsFixed(0),
+    );
+    _cashCtrl = TextEditingController(text: '0');
+    _rateCtrl = TextEditingController(
+      text: widget.loan.annualInterestRate.toStringAsFixed(1),
+    );
+    _waiverCtrl = TextEditingController(text: '0');
+  }
+
+  @override
+  void dispose() {
+    _recoveryCtrl.dispose();
+    _cashCtrl.dispose();
+    _rateCtrl.dispose();
+    _waiverCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<LoanMonthEntry>>(
+      stream: widget.payrollService
+          .streamLoanLedger(widget.store.storeId, widget.loan.loanId),
+      builder: (context, snap) {
+        final ledger = snap.data ?? const <LoanMonthEntry>[];
+        LoanMonthEntry? currentEntry;
+        for (final e in ledger) {
+          if (e.monthKey == widget.monthKey) currentEntry = e;
+        }
+        if (!_hydratedMonth) {
+          _hydratedMonth = true;
+          if (currentEntry != null) {
+            _recoveryCtrl.text =
+                currentEntry.recoveryDeducted.toStringAsFixed(0);
+            _cashCtrl.text = currentEntry.cashRepaid.toStringAsFixed(0);
+            _rateCtrl.text =
+                currentEntry.interestRateApplied.toStringAsFixed(1);
+            _waiverCtrl.text = currentEntry.waiverAmount.toStringAsFixed(0);
+            _skipInterest = currentEntry.interestSkipped;
+          }
+        }
+
+        final balanceDue = ledger.isNotEmpty
+            ? ledger.last.closingBalance
+            : widget.loan.principalAmount;
+        final canEdit = widget.isAdmin && !widget.isMonthLocked && !_saving;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _surfaceBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _tr('Loan Account (${widget.loan.status.toUpperCase()})',
+                              'लोन खाता (${widget.loan.status.toUpperCase()})'),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                            color: _navy,
+                          ),
+                        ),
+                        Text(
+                          'Principal ₹${widget.loan.principalAmount.toStringAsFixed(0)} • Balance ₹${balanceDue.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                              fontSize: 12, color: Colors.black54),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        widget.payrollService.printOrDownloadLoanStatementPdf(
+                      store: widget.store,
+                      loan: widget.loan,
+                      ledger: ledger,
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 16),
+                    label: Text(_tr('Loan PDF', 'लोन PDF')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _recoveryCtrl,
+                      enabled: canEdit,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: _tr('Salary Ded (₹)', 'वेतन कटौती (₹)'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _cashCtrl,
+                      enabled: canEdit,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: _tr('Cash Paid (₹)', 'नकद जमा (₹)'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _rateCtrl,
+                      enabled: canEdit && !_skipInterest,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: _tr('Rate % p.a.', 'ब्याज %'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _waiverCtrl,
+                      enabled: canEdit,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: _tr('Waiver (₹)', 'छूट / माफ़ी (₹)'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                activeTrackColor: _teal,
+                title: Text(
+                  _tr('Skip / Waive Interest This Month',
+                      'इस महीने ब्याज माफ़ करें'),
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                value: _skipInterest,
+                onChanged: canEdit
+                    ? (v) => setState(() => _skipInterest = v)
+                    : null,
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: _teal),
+                      onPressed: canEdit
+                          ? () async {
+                              setState(() => _saving = true);
+                              try {
+                                await widget.payrollService
+                                    .upsertLoanMonthEntry(
+                                  store: widget.store,
+                                  loan: widget.loan,
+                                  monthKey: widget.monthKey,
+                                  topUpAdded: currentEntry?.topUpAdded ?? 0.0,
+                                  recoveryDeducted:
+                                      double.tryParse(_recoveryCtrl.text) ??
+                                          0.0,
+                                  cashRepaid:
+                                      double.tryParse(_cashCtrl.text) ?? 0.0,
+                                  waiverAmount:
+                                      double.tryParse(_waiverCtrl.text) ?? 0.0,
+                                  annualInterestRate:
+                                      double.tryParse(_rateCtrl.text) ??
+                                          widget.loan.annualInterestRate,
+                                  skipInterest: _skipInterest,
+                                  remarks: currentEntry?.remarks ?? '',
+                                  loggedBy: widget.loggedBy,
+                                );
+                                widget.onToast(_tr(
+                                    'Updated ${widget.monthKey} loan ledger.',
+                                    '${widget.monthKey} लोन लेज़र अपडेट हुआ।'));
+                              } finally {
+                                if (mounted) setState(() => _saving = false);
+                              }
+                            }
+                          : null,
+                      child: Text(_tr('Save Month Terms', 'मासिक नियम सेव करें')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: canEdit && balanceDue > 0
+                        ? () async {
+                            setState(() => _saving = true);
+                            try {
+                              await widget.payrollService.closeLoanWithWaiver(
+                                store: widget.store,
+                                loan: widget.loan,
+                                monthKey: widget.monthKey,
+                                waiverAmount: balanceDue,
+                                additionalCashRepaid: 0.0,
+                                remarks: 'Final settlement waiver',
+                                loggedBy: widget.loggedBy,
+                              );
+                              widget.onToast(_tr(
+                                  'Waived ₹${balanceDue.toStringAsFixed(0)} and closed loan.',
+                                  '₹${balanceDue.toStringAsFixed(0)} माफ़ कर लोन बंद किया।'));
+                            } finally {
+                              if (mounted) setState(() => _saving = false);
+                            }
+                          }
+                        : null,
+                    child: Text(_tr('Settle & Close', 'बंद करें')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
