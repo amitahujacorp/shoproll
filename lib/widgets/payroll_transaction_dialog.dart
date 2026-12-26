@@ -34,8 +34,8 @@ class PayrollTransactionDialog {
             const SizedBox(height: 8),
             Text(
               _tr(
-                '• Loan / Top-Up: Creates or adds to a multi-month loan balance. Principal is NOT deducted from this month\'s salary; only the monthly EMI set in Loan Ledger is.',
-                '• लोन / टॉप-अप: कई महीनों का खाता। मूलधन इस माह के वेतन से नहीं कटता; केवल लोन लेज़र की EMI कटती है।',
+                '• Loan / Top-Up: Creates or adds to a multi-month loan balance. Nothing is deducted automatically—deduct only when you press "Deduct from Salary" on the employee\'s payslip.',
+                '• लोन / टॉप-अप: कई महीनों का खाता। अपने आप कुछ नहीं कटता—केवल कर्मचारी की पर्ची पर "वेतन से काटें" दबाने पर कटेगा।',
               ),
               style: const TextStyle(fontSize: 13),
             ),
@@ -87,11 +87,6 @@ class PayrollTransactionDialog {
       text: initialLoan != null
           ? initialLoan.annualInterestRate.toStringAsFixed(1)
           : '12',
-    );
-    final recoveryCtrl = TextEditingController(
-      text: initialLoan != null && initialLoan.defaultMonthlyRecovery > 0
-          ? initialLoan.defaultMonthlyRecovery.toStringAsFixed(0)
-          : '2000',
     );
     final remarksCtrl = TextEditingController(
       text: suggestedRoundOff != null ? 'Month-end payout round-off' : '',
@@ -188,10 +183,6 @@ class PayrollTransactionDialog {
                           if (loan != null) {
                             rateCtrl.text =
                                 loan.annualInterestRate.toStringAsFixed(1);
-                            if (loan.defaultMonthlyRecovery > 0) {
-                              recoveryCtrl.text = loan.defaultMonthlyRecovery
-                                  .toStringAsFixed(0);
-                            }
                           }
                         });
                       },
@@ -242,8 +233,8 @@ class PayrollTransactionDialog {
                         ),
                         child: Text(
                           _tr(
-                            'Active loan exists (Principal ₹${activeLoan.principalAmount.toStringAsFixed(0)}). Entered amount adds as a Top-Up—not deducted from this month\'s salary.',
-                            'सक्रिय लोन मौजूद (मूलधन ₹${activeLoan.principalAmount.toStringAsFixed(0)})। यह टॉप-अप में जुड़ेगा, इस माह के वेतन से नहीं कटेगा।',
+                            'Active loan exists (Principal ₹${activeLoan.principalAmount.toStringAsFixed(0)}). Entered amount adds as a Top-Up—no auto-EMI is deducted.',
+                            'सक्रिय लोन मौजूद (मूलधन ₹${activeLoan.principalAmount.toStringAsFixed(0)})। यह टॉप-अप में जुड़ेगा, अपने आप EMI नहीं कटेगी।',
                           ),
                           style: const TextStyle(
                             fontSize: 11.5,
@@ -270,8 +261,8 @@ class PayrollTransactionDialog {
                             : _tr('Amount (₹)', 'राशि (₹)'),
                         helperText: isLoanMode
                             ? _tr(
-                                'Disbursed to staff; recovered via monthly EMI.',
-                                'स्टाफ़ को दी गई राशि; मासिक EMI से वसूली।',
+                                'Disbursed to staff; deduct manually from salary when desired.',
+                                'स्टाफ़ को दी गई राशि; वेतन से कटौती मैन्युअल बटन से करें।',
                               )
                             : _tr(
                                 'Use negative for adjustment reductions.',
@@ -282,41 +273,18 @@ class PayrollTransactionDialog {
                     ),
                     if (isLoanMode) ...[
                       const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: rateCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: InputDecoration(
-                                labelText:
-                                    _tr('Interest % p.a.', 'ब्याज % सालाना'),
-                                helperText: _tr('0 = free', '0 = बिना ब्याज'),
-                                border: const OutlineInputBorder(),
-                              ),
-                            ),
+                      TextField(
+                        controller: rateCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: _tr('Interest % p.a.', 'ब्याज % सालाना'),
+                          helperText: _tr(
+                            '0 = interest-free; reducing balance on remaining amount',
+                            '0 = बिना ब्याज; बची राशि पर घटता ब्याज',
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: recoveryCtrl,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              decoration: InputDecoration(
-                                labelText:
-                                    _tr('Default EMI (₹)', 'मासिक कटौती (₹)'),
-                                helperText:
-                                    _tr('Editable monthly', 'हर माह बदलें'),
-                                border: const OutlineInputBorder(),
-                              ),
-                            ),
-                          ),
-                        ],
+                          border: const OutlineInputBorder(),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 10),
@@ -378,14 +346,11 @@ class PayrollTransactionDialog {
                           final rate = (double.tryParse(rateCtrl.text.trim()) ??
                                   0.0)
                               .clamp(0.0, 100.0);
-                          final recovery =
-                              double.tryParse(recoveryCtrl.text.trim()) ?? 0.0;
                           await payrollService.createOrTopUpLoan(
                             store: store,
                             employee: selectedEmp,
                             amount: amt,
                             annualInterestRate: rate,
-                            defaultMonthlyRecovery: recovery,
                             dateKey: dateKey,
                             reason: remarksCtrl.text.trim(),
                             loggedBy: currentUser.username,
