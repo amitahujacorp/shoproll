@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/advance_loan_model.dart';
 import '../models/attendance_model.dart';
 import '../models/employee_model.dart';
 import '../models/payroll_models.dart';
@@ -187,195 +188,305 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                 final allTx = txSnap.data ??
                                     const <StaffTransactionModel>[];
 
-                                final slips = <MonthlyPayslipSummary>[];
-                                for (final emp in employees) {
-                                  final locked = lockedMap[emp.uid];
-                                  if (locked != null) {
-                                    slips.add(locked);
-                                  } else {
-                                    slips.add(
-                                      _payrollService.calculateEmployeePayroll(
-                                        store: widget.store,
-                                        emp: emp,
-                                        shift: _resolveShift(emp, shifts),
-                                        monthKey: monthKey,
-                                        allAttendance: allAtt,
-                                        allTransactions: allTx,
-                                        dayOverrides: overrides,
-                                        isMonthLocked: isMonthLocked,
-                                      ),
-                                    );
-                                  }
-                                }
+                                return StreamBuilder<List<AdvanceLoanModel>>(
+                                  stream: _payrollService
+                                      .streamStoreLoans(widget.store.storeId),
+                                  builder: (context, loanSnap) {
+                                    final loans = loanSnap.data ??
+                                        const <AdvanceLoanModel>[];
+                                    final activeLoanByUid =
+                                        <String, AdvanceLoanModel>{
+                                      for (final l in loans)
+                                        if (l.status != 'closed') l.uid: l,
+                                    };
 
-                                final empByUid = <String, EmployeeModel>{
-                                  for (final e in employees) e.uid: e,
-                                };
-
-                                final totalNet = slips.fold<double>(
-                                  0,
-                                  (sum, s) => sum + s.netPayable,
-                                );
-                                final totalBase = slips.fold<double>(
-                                  0,
-                                  (sum, s) => sum + s.earnedBasePay,
-                                );
-                                final totalExtra = slips.fold<double>(
-                                  0,
-                                  (sum, s) =>
-                                      sum + s.overtimePay + s.weeklyOffExtraPay,
-                                );
-                                final totalAdv = slips.fold<double>(
-                                  0,
-                                  (sum, s) => sum + s.advanceTotal,
-                                );
-
-                                final showBottomActionBar = _canLogTx &&
-                                    !isMonthLocked &&
-                                    employees.isNotEmpty;
-
-                                return Scaffold(
-                                  backgroundColor: Colors.transparent,
-                                  bottomNavigationBar: showBottomActionBar
-                                      ? SafeArea(
-                                          child: Container(
-                                            padding: const EdgeInsets.fromLTRB(
-                                                12, 8, 12, 8),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.white,
-                                              border: Border(
-                                                top: BorderSide(
-                                                    color: _surfaceBorder),
-                                              ),
-                                            ),
-                                            child: FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor: _teal,
-                                                minimumSize:
-                                                    const Size.fromHeight(46),
-                                              ),
-                                              onPressed: () =>
-                                                  PayrollTransactionDialog.show(
-                                                context: context,
-                                                store: widget.store,
-                                                currentUser: widget.currentUser,
-                                                payrollService: _payrollService,
-                                                monthKey: monthKey,
-                                                employees: employees,
-                                                onToast: _toast,
-                                              ),
-                                              icon: const Icon(
-                                                  Icons.add_card_rounded),
-                                              label: Text(
-                                                _tr(
-                                                  'Add Advance / Deduction',
-                                                  'एडवांस / कटौती जोड़ें',
-                                                ),
-                                              ),
-                                            ),
+                                    final slips = <MonthlyPayslipSummary>[];
+                                    for (final emp in employees) {
+                                      final locked = lockedMap[emp.uid];
+                                      if (locked != null) {
+                                        slips.add(locked);
+                                      } else {
+                                        slips.add(
+                                          _payrollService
+                                              .calculateEmployeePayroll(
+                                            store: widget.store,
+                                            emp: emp,
+                                            shift: _resolveShift(emp, shifts),
+                                            monthKey: monthKey,
+                                            allAttendance: allAtt,
+                                            allTransactions: allTx,
+                                            dayOverrides: overrides,
+                                            isMonthLocked: isMonthLocked,
                                           ),
-                                        )
-                                      : null,
-                                  body: ListView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        12, 12, 12, 32),
-                                    children: [
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                          border:
-                                              Border.all(color: _surfaceBorder),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color:
-                                                  _teal.withValues(alpha: 0.06),
-                                              blurRadius: 16,
-                                              offset: const Offset(0, 6),
-                                            ),
-                                          ],
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                      10, 12, 10, 16),
-                                              decoration: const BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  colors: [_teal, _navy],
-                                                  begin: Alignment.topLeft,
-                                                  end: Alignment.bottomRight,
+                                        );
+                                      }
+                                    }
+
+                                    final empByUid = <String, EmployeeModel>{
+                                      for (final e in employees) e.uid: e,
+                                    };
+
+                                    final totalNet = slips.fold<double>(
+                                      0,
+                                      (sum, s) => sum + s.netPayable,
+                                    );
+                                    final totalBase = slips.fold<double>(
+                                      0,
+                                      (sum, s) => sum + s.earnedBasePay,
+                                    );
+                                    final totalExtra = slips.fold<double>(
+                                      0,
+                                      (sum, s) =>
+                                          sum +
+                                          s.overtimePay +
+                                          s.weeklyOffExtraPay,
+                                    );
+                                    final totalAdv = slips.fold<double>(
+                                      0,
+                                      (sum, s) => sum + s.advanceTotal,
+                                    );
+
+                                    final showBottomActionBar = _canLogTx &&
+                                        !isMonthLocked &&
+                                        employees.isNotEmpty;
+
+                                    return Scaffold(
+                                      backgroundColor: Colors.transparent,
+                                      bottomNavigationBar: showBottomActionBar
+                                          ? SafeArea(
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        12, 8, 12, 8),
+                                                decoration: const BoxDecoration(
+                                                  color: Colors.white,
+                                                  border: Border(
+                                                    top: BorderSide(
+                                                        color: _surfaceBorder),
+                                                  ),
                                                 ),
-                                                borderRadius:
-                                                    BorderRadius.vertical(
-                                                  top: Radius.circular(17),
+                                                child: FilledButton.icon(
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor: _teal,
+                                                    minimumSize:
+                                                        const Size.fromHeight(
+                                                            46),
+                                                  ),
+                                                  onPressed: () =>
+                                                      PayrollTransactionDialog
+                                                          .show(
+                                                    context: context,
+                                                    store: widget.store,
+                                                    currentUser:
+                                                        widget.currentUser,
+                                                    payrollService:
+                                                        _payrollService,
+                                                    monthKey: monthKey,
+                                                    employees: employees,
+                                                    storeLoans: loans,
+                                                    onToast: _toast,
+                                                  ),
+                                                  icon: const Icon(
+                                                      Icons.add_card_rounded),
+                                                  label: Text(
+                                                    _tr(
+                                                      'Add Advance / Deduction',
+                                                      'एडवांस / कटौती जोड़ें',
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
-                                              child: Column(
-                                                children: [
-                                                  Row(
+                                            )
+                                          : null,
+                                      body: ListView(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            12, 12, 12, 32),
+                                        children: [
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              border: Border.all(
+                                                  color: _surfaceBorder),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: _teal.withValues(
+                                                      alpha: 0.06),
+                                                  blurRadius: 16,
+                                                  offset: const Offset(0, 6),
+                                                ),
+                                              ],
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                          10, 12, 10, 16),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                      colors: [_teal, _navy],
+                                                      begin: Alignment.topLeft,
+                                                      end: Alignment
+                                                          .bottomRight,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.vertical(
+                                                      top: Radius.circular(17),
+                                                    ),
+                                                  ),
+                                                  child: Column(
                                                     children: [
-                                                      IconButton(
-                                                        icon: const Icon(
-                                                          Icons
-                                                              .chevron_left_rounded,
-                                                          color: Colors.white,
-                                                        ),
-                                                        onPressed: () =>
-                                                            _changeMonth(-1),
-                                                      ),
-                                                      Expanded(
-                                                        child: Column(
-                                                          children: [
-                                                            Text(
-                                                              '${_tr("Payroll", "पेरोल")} • $monthKey',
-                                                              style:
-                                                                  const TextStyle(
-                                                                color: Colors
-                                                                    .white,
-                                                                fontSize: 17,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .bold,
-                                                              ),
+                                                      Row(
+                                                        children: [
+                                                          IconButton(
+                                                            icon: const Icon(
+                                                              Icons
+                                                                  .chevron_left_rounded,
+                                                              color:
+                                                                  Colors.white,
                                                             ),
-                                                            const SizedBox(
-                                                                height: 3),
+                                                            onPressed: () =>
+                                                                _changeMonth(
+                                                                    -1),
+                                                          ),
+                                                          Expanded(
+                                                            child: Column(
+                                                              children: [
+                                                                Text(
+                                                                  '${_tr("Payroll", "पेरोल")} • $monthKey',
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    color: Colors
+                                                                        .white,
+                                                                    fontSize:
+                                                                        17,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                    height: 3),
+                                                                Container(
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .symmetric(
+                                                                    horizontal:
+                                                                        10,
+                                                                    vertical:
+                                                                        2,
+                                                                  ),
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    color: Colors
+                                                                        .white
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.18),
+                                                                    borderRadius:
+                                                                        BorderRadius
+                                                                            .circular(
+                                                                                99),
+                                                                  ),
+                                                                  child: Text(
+                                                                    isMonthLocked
+                                                                        ? _tr(
+                                                                            'LOCKED SNAPSHOT',
+                                                                            'लॉक रिकॉर्ड')
+                                                                        : _tr(
+                                                                            'LIVE MONTHLY FIXED',
+                                                                            'लाइव मासिक वेतन'),
+                                                                    style:
+                                                                        const TextStyle(
+                                                                      color: Colors
+                                                                          .white,
+                                                                      fontSize:
+                                                                          10.5,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          IconButton(
+                                                            icon: Icon(
+                                                              Icons
+                                                                  .chevron_right_rounded,
+                                                              color:
+                                                                  isCurrentMonth
+                                                                      ? Colors
+                                                                          .white30
+                                                                      : Colors
+                                                                          .white,
+                                                            ),
+                                                            onPressed:
+                                                                isCurrentMonth
+                                                                    ? null
+                                                                    : () =>
+                                                                        _changeMonth(
+                                                                            1),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                      Text(
+                                                        '₹${totalNet.toStringAsFixed(0)}',
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 30,
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      Wrap(
+                                                        alignment: WrapAlignment
+                                                            .center,
+                                                        spacing: 6,
+                                                        runSpacing: 4,
+                                                        children: [
+                                                          Text(
+                                                            '${_tr("Total Net Payable", "कुल देय राशि")} • ${slips.length} ${_tr("staff", "स्टाफ़")}',
+                                                            style:
+                                                                const TextStyle(
+                                                              color:
+                                                                  Colors.white70,
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                          if (totalNet < 0)
                                                             Container(
                                                               padding:
                                                                   const EdgeInsets
                                                                       .symmetric(
-                                                                horizontal: 10,
+                                                                horizontal: 8,
                                                                 vertical: 2,
                                                               ),
                                                               decoration:
                                                                   BoxDecoration(
-                                                                color: Colors
-                                                                    .white
-                                                                    .withValues(
-                                                                        alpha:
-                                                                            0.18),
+                                                                color: const Color(
+                                                                    0xFFFEF3C7),
                                                                 borderRadius:
                                                                     BorderRadius
                                                                         .circular(
                                                                             99),
                                                               ),
                                                               child: Text(
-                                                                isMonthLocked
-                                                                    ? _tr(
-                                                                        'LOCKED SNAPSHOT',
-                                                                        'लॉक रिकॉर्ड')
-                                                                    : _tr(
-                                                                        'LIVE MONTHLY FIXED',
-                                                                        'लाइव मासिक वेतन'),
+                                                                _tr(
+                                                                    'Adv Exceeds Earned',
+                                                                    'एडवांस वेतन से अधिक'),
                                                                 style:
                                                                     const TextStyle(
-                                                                  color: Colors
-                                                                      .white,
+                                                                  color: Color(
+                                                                      0xFF92400E),
                                                                   fontSize:
                                                                       10.5,
                                                                   fontWeight:
@@ -384,329 +495,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                                 ),
                                                               ),
                                                             ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                      IconButton(
-                                                        icon: Icon(
-                                                          Icons
-                                                              .chevron_right_rounded,
-                                                          color: isCurrentMonth
-                                                              ? Colors.white30
-                                                              : Colors.white,
-                                                        ),
-                                                        onPressed:
-                                                            isCurrentMonth
-                                                                ? null
-                                                                : () =>
-                                                                    _changeMonth(
-                                                                        1),
+                                                        ],
                                                       ),
                                                     ],
                                                   ),
-                                                  const SizedBox(height: 8),
-                                                  Text(
-                                                    '₹${totalNet.toStringAsFixed(0)}',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 30,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Wrap(
-                                                    alignment:
-                                                        WrapAlignment.center,
-                                                    spacing: 6,
-                                                    runSpacing: 4,
-                                                    children: [
-                                                      Text(
-                                                        '${_tr("Total Net Payable", "कुल देय राशि")} • ${slips.length} ${_tr("staff", "स्टाफ़")}',
-                                                        style: const TextStyle(
-                                                          color: Colors.white70,
-                                                          fontSize: 12,
-                                                        ),
-                                                      ),
-                                                      if (totalNet < 0)
-                                                        Container(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                            horizontal: 8,
-                                                            vertical: 2,
-                                                          ),
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: const Color(
-                                                                0xFFFEF3C7),
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        99),
-                                                          ),
-                                                          child: Text(
-                                                            _tr(
-                                                                'Adv Exceeds Earned',
-                                                                'एडवांस वेतन से अधिक'),
-                                                            style:
-                                                                const TextStyle(
-                                                              color: Color(
-                                                                  0xFF92400E),
-                                                              fontSize: 10.5,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Padding(
-                                              padding: const EdgeInsets.all(14),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: _miniMetricChip(
-                                                          _tr('Base', 'बेस'),
-                                                          '₹${totalBase.toStringAsFixed(0)}',
-                                                          _teal,
-                                                          const Color(
-                                                              0xFFE6F4F1),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Expanded(
-                                                        child: _miniMetricChip(
-                                                          'OT+Off',
-                                                          '₹${totalExtra.toStringAsFixed(0)}',
-                                                          _navy,
-                                                          const Color(
-                                                              0xFFE8EEF5),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Expanded(
-                                                        child: _miniMetricChip(
-                                                          _tr('Adv', 'एडवांस'),
-                                                          '₹${totalAdv.toStringAsFixed(0)}',
-                                                          const Color(
-                                                              0xFFB45309),
-                                                          const Color(
-                                                              0xFFFEF3C7),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  Wrap(
-                                                    spacing: 8,
-                                                    runSpacing: 8,
-                                                    children: [
-                                                      if (_isAdmin)
-                                                        FilledButton.tonalIcon(
-                                                          onPressed: _locking
-                                                              ? null
-                                                              : () =>
-                                                                  _toggleLockMonth(
-                                                                    monthKey:
-                                                                        monthKey,
-                                                                    isCurrentlyLocked:
-                                                                        isMonthLocked,
-                                                                    slips:
-                                                                        slips,
-                                                                  ),
-                                                          icon: Icon(
-                                                            isMonthLocked
-                                                                ? Icons
-                                                                    .lock_open_rounded
-                                                                : Icons
-                                                                    .lock_rounded,
-                                                            size: 18,
-                                                          ),
-                                                          label: Text(
-                                                            isMonthLocked
-                                                                ? _tr(
-                                                                    'Unlock Month',
-                                                                    'महीना अनलॉक करें')
-                                                                : _tr(
-                                                                    'Lock Month',
-                                                                    'महीना लॉक करें'),
-                                                          ),
-                                                        ),
-                                                      OutlinedButton.icon(
-                                                        onPressed: () =>
-                                                            _payrollService
-                                                                .printMasterMonthlyRegisterPdf(
-                                                          store: widget.store,
-                                                          monthKey: monthKey,
-                                                          slips: slips,
-                                                        ),
-                                                        icon: const Icon(
-                                                            Icons
-                                                                .picture_as_pdf_rounded,
-                                                            size: 18),
-                                                        label: Text(_tr(
-                                                            'Register PDF',
-                                                            'रजिस्टर PDF')),
-                                                      ),
-                                                      OutlinedButton.icon(
-                                                        onPressed: () =>
-                                                            _payrollService
-                                                                .shareMonthlyCsvExport(
-                                                          store: widget.store,
-                                                          monthKey: monthKey,
-                                                          slips: slips,
-                                                        ),
-                                                        icon: const Icon(
-                                                            Icons
-                                                                .table_chart_outlined,
-                                                            size: 18),
-                                                        label:
-                                                            const Text('CSV'),
-                                                      ),
-                                                      TextButton.icon(
-                                                        onPressed: () =>
-                                                            CapsuleGuideSheet
-                                                                .show(context),
-                                                        icon: const Icon(
-                                                            Icons
-                                                                .help_outline_rounded,
-                                                            size: 18),
-                                                        label: Text(_tr(
-                                                            'P / Off / Net Guide',
-                                                            'P / Off / Net का मतलब')),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  SwitchListTile(
-                                                    contentPadding:
-                                                        EdgeInsets.zero,
-                                                    activeTrackColor: _teal,
-                                                    title: Text(
-                                                      _tr(
-                                                          'Include TEST accounts',
-                                                          'TEST अकाउंट दिखाएं'),
-                                                      style: const TextStyle(
-                                                          fontSize: 13),
-                                                    ),
-                                                    value: _includeTestAccounts,
-                                                    onChanged: (v) => setState(
-                                                      () =>
-                                                          _includeTestAccounts =
-                                                              v,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      for (final slip in slips) ...[
-                                        Builder(
-                                          builder: (context) {
-                                            final empAtt = allAtt
-                                                .where((a) => a.uid == slip.uid)
-                                                .toList();
-                                            final empTx = allTx
-                                                .where((t) => t.uid == slip.uid)
-                                                .toList();
-
-                                            final lateCount = empAtt
-                                                .where((a) => a.lateMinutes > 0)
-                                                .length;
-                                            final lateMins = empAtt.fold<int>(
-                                              0,
-                                              (sum, a) => sum + a.lateMinutes,
-                                            );
-                                            final earlyCount = empAtt
-                                                .where((a) =>
-                                                    a.earlyLeaveMinutes > 0)
-                                                .length;
-                                            final earlyMins = empAtt.fold<int>(
-                                              0,
-                                              (sum, a) =>
-                                                  sum + a.earlyLeaveMinutes,
-                                            );
-                                            final poolUsed = lateMins +
-                                                earlyMins +
-                                                empAtt.fold<int>(
-                                                  0,
-                                                  (sum, a) =>
-                                                      sum + a.breakMinutes,
-                                                );
-                                            final graceLimit =
-                                                slip.graceMinutesAllowed;
-                                            final poolRatio = graceLimit > 0
-                                                ? (poolUsed / graceLimit)
-                                                    .clamp(0.0, 1.0)
-                                                : 0.0;
-
-                                            final hasDuplicateName =
-                                                (nameCounts[slip.employeeName
-                                                            .trim()
-                                                            .toLowerCase()] ??
-                                                        0) >
-                                                    1;
-
-                                            return Container(
-                                              margin: const EdgeInsets.only(
-                                                  bottom: 10),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white,
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                border: Border.all(
-                                                    color: _surfaceBorder),
-                                              ),
-                                              child: InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                onTap: () {
-                                                  final emp =
-                                                      empByUid[slip.uid];
-                                                  if (emp == null) return;
-                                                  PayrollMonthRecordSheet.show(
-                                                    context: context,
-                                                    store: widget.store,
-                                                    payrollService:
-                                                        _payrollService,
-                                                    canLogTx: _canLogTx,
-                                                    emp: emp,
-                                                    slip: slip,
-                                                    monthKey: monthKey,
-                                                    isMonthLocked:
-                                                        isMonthLocked,
-                                                    empAttendance: empAtt,
-                                                    empTransactions: empTx,
-                                                    onAddEntry: () =>
-                                                        PayrollTransactionDialog
-                                                            .show(
-                                                      context: context,
-                                                      store: widget.store,
-                                                      currentUser:
-                                                          widget.currentUser,
-                                                      payrollService:
-                                                          _payrollService,
-                                                      monthKey: monthKey,
-                                                      employees: [emp],
-                                                      preselected: emp,
-                                                      onToast: _toast,
-                                                    ),
-                                                    onToast: _toast,
-                                                  );
-                                                },
-                                                child: Padding(
+                                                ),
+                                                Padding(
                                                   padding:
                                                       const EdgeInsets.all(14),
                                                   child: Column(
@@ -716,82 +510,521 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                     children: [
                                                       Row(
                                                         children: [
-                                                          CircleAvatar(
-                                                            radius: 20,
-                                                            backgroundColor:
-                                                                const Color(
-                                                                    0xFFE6F4F1),
-                                                            foregroundColor:
-                                                                _teal,
-                                                            child: Text(
-                                                              _initials(slip
-                                                                  .employeeName),
-                                                              style:
-                                                                  const TextStyle(
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .bold,
-                                                              ),
+                                                          Expanded(
+                                                            child:
+                                                                _miniMetricChip(
+                                                              _tr('Base',
+                                                                  'बेस'),
+                                                              '₹${totalBase.toStringAsFixed(0)}',
+                                                              _teal,
+                                                              const Color(
+                                                                  0xFFE6F4F1),
                                                             ),
                                                           ),
                                                           const SizedBox(
-                                                              width: 10),
+                                                              width: 6),
                                                           Expanded(
-                                                            child: Column(
-                                                              crossAxisAlignment:
-                                                                  CrossAxisAlignment
-                                                                      .start,
-                                                              children: [
-                                                                Wrap(
-                                                                  spacing: 6,
-                                                                  crossAxisAlignment:
-                                                                      WrapCrossAlignment
-                                                                          .center,
-                                                                  children: [
-                                                                    Text(
-                                                                      slip.employeeName,
-                                                                      style:
-                                                                          const TextStyle(
-                                                                        fontSize:
-                                                                            15,
-                                                                        fontWeight:
-                                                                            FontWeight.bold,
+                                                            child:
+                                                                _miniMetricChip(
+                                                              'OT+Off',
+                                                              '₹${totalExtra.toStringAsFixed(0)}',
+                                                              _navy,
+                                                              const Color(
+                                                                  0xFFE8EEF5),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 6),
+                                                          Expanded(
+                                                            child:
+                                                                _miniMetricChip(
+                                                              _tr('Adv',
+                                                                  'एडवांस'),
+                                                              '₹${totalAdv.toStringAsFixed(0)}',
+                                                              const Color(
+                                                                  0xFFB45309),
+                                                              const Color(
+                                                                  0xFFFEF3C7),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 12),
+                                                      Wrap(
+                                                        spacing: 8,
+                                                        runSpacing: 8,
+                                                        children: [
+                                                          if (_isAdmin)
+                                                            FilledButton
+                                                                .tonalIcon(
+                                                              onPressed: _locking
+                                                                  ? null
+                                                                  : () =>
+                                                                      _toggleLockMonth(
+                                                                        monthKey:
+                                                                            monthKey,
+                                                                        isCurrentlyLocked:
+                                                                            isMonthLocked,
+                                                                        slips:
+                                                                            slips,
                                                                       ),
-                                                                    ),
-                                                                    if (hasDuplicateName)
-                                                                      Container(
-                                                                        padding: const EdgeInsets
-                                                                            .symmetric(
-                                                                          horizontal:
-                                                                              6,
-                                                                          vertical:
-                                                                              2,
-                                                                        ),
-                                                                        decoration:
-                                                                            BoxDecoration(
-                                                                          color: const Color(
-                                                                              0xFFE8EEF5),
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(6),
-                                                                        ),
-                                                                        child:
-                                                                            Text(
-                                                                          '@${slip.username}',
+                                                              icon: Icon(
+                                                                isMonthLocked
+                                                                    ? Icons
+                                                                        .lock_open_rounded
+                                                                    : Icons
+                                                                        .lock_rounded,
+                                                                size: 18,
+                                                              ),
+                                                              label: Text(
+                                                                isMonthLocked
+                                                                    ? _tr(
+                                                                        'Unlock Month',
+                                                                        'महीना अनलॉक करें')
+                                                                    : _tr(
+                                                                        'Lock Month',
+                                                                        'महीना लॉक करें'),
+                                                              ),
+                                                            ),
+                                                          OutlinedButton.icon(
+                                                            onPressed: () =>
+                                                                _payrollService
+                                                                    .printMasterMonthlyRegisterPdf(
+                                                              store:
+                                                                  widget.store,
+                                                              monthKey:
+                                                                  monthKey,
+                                                              slips: slips,
+                                                            ),
+                                                            icon: const Icon(
+                                                                Icons
+                                                                    .picture_as_pdf_rounded,
+                                                                size: 18),
+                                                            label: Text(_tr(
+                                                                'Register PDF',
+                                                                'रजिस्टर PDF')),
+                                                          ),
+                                                          OutlinedButton.icon(
+                                                            onPressed: () =>
+                                                                _payrollService
+                                                                    .shareMonthlyCsvExport(
+                                                              store:
+                                                                  widget.store,
+                                                              monthKey:
+                                                                  monthKey,
+                                                              slips: slips,
+                                                            ),
+                                                            icon: const Icon(
+                                                                Icons
+                                                                    .table_chart_outlined,
+                                                                size: 18),
+                                                            label: const Text(
+                                                                'CSV'),
+                                                          ),
+                                                          TextButton.icon(
+                                                            onPressed: () =>
+                                                                CapsuleGuideSheet
+                                                                    .show(
+                                                                        context),
+                                                            icon: const Icon(
+                                                                Icons
+                                                                    .help_outline_rounded,
+                                                                size: 18),
+                                                            label: Text(_tr(
+                                                                'P / Off / Net Guide',
+                                                                'P / Off / Net का मतलब')),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 6),
+                                                      SwitchListTile(
+                                                        contentPadding:
+                                                            EdgeInsets.zero,
+                                                        activeTrackColor:
+                                                            _teal,
+                                                        title: Text(
+                                                          _tr(
+                                                              'Include TEST accounts',
+                                                              'TEST अकाउंट दिखाएं'),
+                                                          style:
+                                                              const TextStyle(
+                                                                  fontSize:
+                                                                      13),
+                                                        ),
+                                                        value:
+                                                            _includeTestAccounts,
+                                                        onChanged: (v) =>
+                                                            setState(() =>
+                                                                _includeTestAccounts =
+                                                                    v),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          for (final slip in slips) ...[
+                                            Builder(
+                                              builder: (context) {
+                                                final empAtt = allAtt
+                                                    .where((a) =>
+                                                        a.uid == slip.uid)
+                                                    .toList();
+                                                final empTx = allTx
+                                                    .where((t) =>
+                                                        t.uid == slip.uid)
+                                                    .toList();
+
+                                                final lateCount = empAtt
+                                                    .where((a) =>
+                                                        a.lateMinutes > 0)
+                                                    .length;
+                                                final lateMins =
+                                                    empAtt.fold<int>(
+                                                  0,
+                                                  (sum, a) =>
+                                                      sum + a.lateMinutes,
+                                                );
+                                                final earlyCount = empAtt
+                                                    .where((a) =>
+                                                        a.earlyLeaveMinutes >
+                                                        0)
+                                                    .length;
+                                                final earlyMins =
+                                                    empAtt.fold<int>(
+                                                  0,
+                                                  (sum, a) =>
+                                                      sum + a.earlyLeaveMinutes,
+                                                );
+                                                final poolUsed = lateMins +
+                                                    earlyMins +
+                                                    empAtt.fold<int>(
+                                                      0,
+                                                      (sum, a) =>
+                                                          sum + a.breakMinutes,
+                                                    );
+                                                final graceLimit =
+                                                    slip.graceMinutesAllowed;
+                                                final poolRatio = graceLimit > 0
+                                                    ? (poolUsed / graceLimit)
+                                                        .clamp(0.0, 1.0)
+                                                    : 0.0;
+
+                                                final hasDuplicateName =
+                                                    (nameCounts[slip
+                                                                .employeeName
+                                                                .trim()
+                                                                .toLowerCase()] ??
+                                                            0) >
+                                                        1;
+
+                                                return Container(
+                                                  margin: const EdgeInsets.only(
+                                                      bottom: 10),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            16),
+                                                    border: Border.all(
+                                                        color: _surfaceBorder),
+                                                  ),
+                                                  child: InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            16),
+                                                    onTap: () {
+                                                      final emp =
+                                                          empByUid[slip.uid];
+                                                      if (emp == null) return;
+                                                      PayrollMonthRecordSheet
+                                                          .show(
+                                                        context: context,
+                                                        store: widget.store,
+                                                        payrollService:
+                                                            _payrollService,
+                                                        loggedBy: widget
+                                                            .currentUser
+                                                            .username,
+                                                        canLogTx: _canLogTx,
+                                                        isAdmin: _isAdmin,
+                                                        emp: emp,
+                                                        slip: slip,
+                                                        monthKey: monthKey,
+                                                        isMonthLocked:
+                                                            isMonthLocked,
+                                                        activeLoan:
+                                                            activeLoanByUid[
+                                                                emp.uid],
+                                                        empAttendance: empAtt,
+                                                        empTransactions: empTx,
+                                                        onAddEntry: () =>
+                                                            PayrollTransactionDialog
+                                                                .show(
+                                                          context: context,
+                                                          store: widget.store,
+                                                          currentUser: widget
+                                                              .currentUser,
+                                                          payrollService:
+                                                              _payrollService,
+                                                          monthKey: monthKey,
+                                                          employees: [emp],
+                                                          storeLoans: loans,
+                                                          preselected: emp,
+                                                          onToast: _toast,
+                                                        ),
+                                                        onToast: _toast,
+                                                      );
+                                                    },
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                              14),
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .stretch,
+                                                        children: [
+                                                          Row(
+                                                            children: [
+                                                              CircleAvatar(
+                                                                radius: 20,
+                                                                backgroundColor:
+                                                                    const Color(
+                                                                        0xFFE6F4F1),
+                                                                foregroundColor:
+                                                                    _teal,
+                                                                child: Text(
+                                                                  _initials(slip
+                                                                      .employeeName),
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 10),
+                                                              Expanded(
+                                                                child: Column(
+                                                                  crossAxisAlignment:
+                                                                      CrossAxisAlignment
+                                                                          .start,
+                                                                  children: [
+                                                                    Wrap(
+                                                                      spacing:
+                                                                          6,
+                                                                      crossAxisAlignment:
+                                                                          WrapCrossAlignment
+                                                                              .center,
+                                                                      children: [
+                                                                        Text(
+                                                                          slip.employeeName,
                                                                           style:
                                                                               const TextStyle(
                                                                             fontSize:
-                                                                                10,
+                                                                                15,
                                                                             fontWeight:
                                                                                 FontWeight.bold,
-                                                                            color:
-                                                                                _navy,
                                                                           ),
                                                                         ),
+                                                                        if (hasDuplicateName)
+                                                                          Container(
+                                                                            padding: const EdgeInsets.symmetric(
+                                                                              horizontal: 6,
+                                                                              vertical: 2,
+                                                                            ),
+                                                                            decoration: BoxDecoration(
+                                                                              color: const Color(0xFFE8EEF5),
+                                                                              borderRadius: BorderRadius.circular(6),
+                                                                            ),
+                                                                            child: Text(
+                                                                              '@${slip.username}',
+                                                                              style: const TextStyle(
+                                                                                fontSize: 10,
+                                                                                fontWeight: FontWeight.bold,
+                                                                                color: _navy,
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                      ],
+                                                                    ),
+                                                                    Text(
+                                                                      '@${slip.username}',
+                                                                      style:
+                                                                          const TextStyle(
+                                                                        fontSize:
+                                                                            12,
+                                                                        color: Colors
+                                                                            .black54,
                                                                       ),
+                                                                    ),
                                                                   ],
                                                                 ),
-                                                                Text(
-                                                                  '@${slip.username}',
+                                                              ),
+                                                              Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .end,
+                                                                children: [
+                                                                  Text(
+                                                                    '₹${slip.netPayable.toStringAsFixed(0)}',
+                                                                    style:
+                                                                        const TextStyle(
+                                                                      fontSize:
+                                                                          19,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .bold,
+                                                                      color:
+                                                                          _teal,
+                                                                    ),
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      height:
+                                                                          4),
+                                                                  OutlinedButton
+                                                                      .icon(
+                                                                    onPressed: () =>
+                                                                        _payrollService
+                                                                            .printOrDownloadPayslipPdf(
+                                                                      store: widget
+                                                                          .store,
+                                                                      slip:
+                                                                          slip,
+                                                                      empTransactions:
+                                                                          empTx,
+                                                                    ),
+                                                                    style: OutlinedButton
+                                                                        .styleFrom(
+                                                                      visualDensity:
+                                                                          VisualDensity
+                                                                              .compact,
+                                                                      padding:
+                                                                          const EdgeInsets
+                                                                              .symmetric(
+                                                                        horizontal:
+                                                                            10,
+                                                                        vertical:
+                                                                            4,
+                                                                      ),
+                                                                      foregroundColor:
+                                                                          _navy,
+                                                                      side:
+                                                                          const BorderSide(
+                                                                        color:
+                                                                            _surfaceBorder,
+                                                                      ),
+                                                                    ),
+                                                                    icon:
+                                                                        const Icon(
+                                                                      Icons
+                                                                          .picture_as_pdf_rounded,
+                                                                      size:
+                                                                          14,
+                                                                    ),
+                                                                    label:
+                                                                        Text(
+                                                                      _tr(
+                                                                          'PDF Slip',
+                                                                          'PDF पर्ची'),
+                                                                      style:
+                                                                          const TextStyle(
+                                                                        fontSize:
+                                                                            11,
+                                                                        fontWeight:
+                                                                            FontWeight.w600,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ],
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 10),
+                                                          Wrap(
+                                                            spacing: 6,
+                                                            runSpacing: 6,
+                                                            children: [
+                                                              _miniMetricChip(
+                                                                'P',
+                                                                '${slip.presentDays}',
+                                                                const Color(
+                                                                    0xFF0F766E),
+                                                                const Color(
+                                                                    0xFFCCFBF1),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                'H',
+                                                                '${slip.halfDays}',
+                                                                const Color(
+                                                                    0xFFB45309),
+                                                                const Color(
+                                                                    0xFFFEF3C7),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                'Off',
+                                                                '${slip.paidOffDays}',
+                                                                const Color(
+                                                                    0xFF1D4ED8),
+                                                                const Color(
+                                                                    0xFFDBEAFE),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                'Ab',
+                                                                '${slip.absentDays}',
+                                                                const Color(
+                                                                    0xFFB91C1C),
+                                                                const Color(
+                                                                    0xFFFEE2E2),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                'Net',
+                                                                '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
+                                                                _navy,
+                                                                const Color(
+                                                                    0xFFE8EEF5),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                _tr('Late In',
+                                                                    'देर से आए'),
+                                                                '${lateCount}x • ${lateMins}m',
+                                                                const Color(
+                                                                    0xFFB45309),
+                                                                const Color(
+                                                                    0xFFFEF3C7),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                _tr('Early Out',
+                                                                    'जल्दी गए'),
+                                                                '${earlyCount}x • ${earlyMins}m',
+                                                                const Color(
+                                                                    0xFFB91C1C),
+                                                                const Color(
+                                                                    0xFFFEE2E2),
+                                                              ),
+                                                              _miniMetricChip(
+                                                                'OT',
+                                                                '${slip.totalOvertimeMinutes}m',
+                                                                const Color(
+                                                                    0xFF6D28D9),
+                                                                const Color(
+                                                                    0xFFEDE9FE),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 8),
+                                                          Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: Text(
+                                                                  '${_tr("Base", "बेस")} ₹${slip.earnedBasePay.toStringAsFixed(0)} • ${_tr("Adv", "एडवांस")} ₹${slip.advanceTotal.toStringAsFixed(0)} • ${_tr("Ded", "कटौती")} ₹${(slip.deductionTotal + slip.shortfallPenalty).toStringAsFixed(0)}',
                                                                   style:
                                                                       const TextStyle(
                                                                     fontSize:
@@ -800,224 +1033,67 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                                         .black54,
                                                                   ),
                                                                 ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                          Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .end,
-                                                            children: [
+                                                              ),
                                                               Text(
-                                                                '₹${slip.netPayable.toStringAsFixed(0)}',
+                                                                _tr('Month Record',
+                                                                    'पूरा रिकॉर्ड'),
                                                                 style:
                                                                     const TextStyle(
-                                                                  fontSize: 19,
+                                                                  fontSize: 12,
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .bold,
                                                                   color: _teal,
                                                                 ),
                                                               ),
-                                                              const SizedBox(
-                                                                  height: 4),
-                                                              OutlinedButton
-                                                                  .icon(
-                                                                onPressed: () =>
-                                                                    _payrollService
-                                                                        .printOrDownloadPayslipPdf(
-                                                                  store: widget
-                                                                      .store,
-                                                                  slip: slip,
-                                                                  empTransactions:
-                                                                      empTx,
-                                                                ),
-                                                                style: OutlinedButton
-                                                                    .styleFrom(
-                                                                  visualDensity:
-                                                                      VisualDensity
-                                                                          .compact,
-                                                                  padding:
-                                                                      const EdgeInsets
-                                                                          .symmetric(
-                                                                    horizontal:
-                                                                        10,
-                                                                    vertical: 4,
-                                                                  ),
-                                                                  foregroundColor:
-                                                                      _navy,
-                                                                  side:
-                                                                      const BorderSide(
-                                                                    color:
-                                                                        _surfaceBorder,
-                                                                  ),
-                                                                ),
-                                                                icon: const Icon(
-                                                                  Icons
-                                                                      .picture_as_pdf_rounded,
-                                                                  size: 14,
-                                                                ),
-                                                                label: Text(
-                                                                  _tr(
-                                                                      'PDF Slip',
-                                                                      'PDF पर्ची'),
-                                                                  style:
-                                                                      const TextStyle(
-                                                                    fontSize:
-                                                                        11,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w600,
-                                                                  ),
-                                                                ),
+                                                              const Icon(
+                                                                Icons
+                                                                    .chevron_right_rounded,
+                                                                size: 18,
+                                                                color: _teal,
                                                               ),
                                                             ],
                                                           ),
-                                                        ],
-                                                      ),
-                                                      const SizedBox(
-                                                          height: 10),
-                                                      Wrap(
-                                                        spacing: 6,
-                                                        runSpacing: 6,
-                                                        children: [
-                                                          _miniMetricChip(
-                                                            'P',
-                                                            '${slip.presentDays}',
-                                                            const Color(
-                                                                0xFF0F766E),
-                                                            const Color(
-                                                                0xFFCCFBF1),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            'H',
-                                                            '${slip.halfDays}',
-                                                            const Color(
-                                                                0xFFB45309),
-                                                            const Color(
-                                                                0xFFFEF3C7),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            'Off',
-                                                            '${slip.paidOffDays}',
-                                                            const Color(
-                                                                0xFF1D4ED8),
-                                                            const Color(
-                                                                0xFFDBEAFE),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            'Ab',
-                                                            '${slip.absentDays}',
-                                                            const Color(
-                                                                0xFFB91C1C),
-                                                            const Color(
-                                                                0xFFFEE2E2),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            'Net',
-                                                            '${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
-                                                            _navy,
-                                                            const Color(
-                                                                0xFFE8EEF5),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            _tr('Late In',
-                                                                'देर से आए'),
-                                                            '${lateCount}x • ${lateMins}m',
-                                                            const Color(
-                                                                0xFFB45309),
-                                                            const Color(
-                                                                0xFFFEF3C7),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            _tr('Early Out',
-                                                                'जल्दी गए'),
-                                                            '${earlyCount}x • ${earlyMins}m',
-                                                            const Color(
-                                                                0xFFB91C1C),
-                                                            const Color(
-                                                                0xFFFEE2E2),
-                                                          ),
-                                                          _miniMetricChip(
-                                                            'OT',
-                                                            '${slip.totalOvertimeMinutes}m',
-                                                            const Color(
-                                                                0xFF6D28D9),
-                                                            const Color(
-                                                                0xFFEDE9FE),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      const SizedBox(height: 8),
-                                                      Row(
-                                                        children: [
-                                                          Expanded(
-                                                            child: Text(
-                                                              '${_tr("Base", "बेस")} ₹${slip.earnedBasePay.toStringAsFixed(0)} • ${_tr("Adv", "एडवांस")} ₹${slip.advanceTotal.toStringAsFixed(0)} • ${_tr("Ded", "कटौती")} ₹${(slip.deductionTotal + slip.shortfallPenalty).toStringAsFixed(0)}',
-                                                              style:
-                                                                  const TextStyle(
-                                                                fontSize: 12,
-                                                                color: Colors
-                                                                    .black54,
+                                                          const SizedBox(
+                                                              height: 6),
+                                                          ClipRRect(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        99),
+                                                            child:
+                                                                LinearProgressIndicator(
+                                                              value: poolRatio,
+                                                              minHeight: 4,
+                                                              backgroundColor:
+                                                                  const Color(
+                                                                      0xFFE2E8F0),
+                                                              valueColor:
+                                                                  AlwaysStoppedAnimation<
+                                                                      Color>(
+                                                                poolRatio >= 1.0
+                                                                    ? const Color(
+                                                                        0xFFB91C1C)
+                                                                    : poolRatio >=
+                                                                            0.75
+                                                                        ? const Color(
+                                                                            0xFFB45309)
+                                                                        : _teal,
                                                               ),
                                                             ),
                                                           ),
-                                                          Text(
-                                                            _tr('Month Record',
-                                                                'पूरा रिकॉर्ड'),
-                                                            style:
-                                                                const TextStyle(
-                                                              fontSize: 12,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                              color: _teal,
-                                                            ),
-                                                          ),
-                                                          const Icon(
-                                                            Icons
-                                                                .chevron_right_rounded,
-                                                            size: 18,
-                                                            color: _teal,
-                                                          ),
                                                         ],
                                                       ),
-                                                      const SizedBox(height: 6),
-                                                      ClipRRect(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(99),
-                                                        child:
-                                                            LinearProgressIndicator(
-                                                          value: poolRatio,
-                                                          minHeight: 4,
-                                                          backgroundColor:
-                                                              const Color(
-                                                                  0xFFE2E8F0),
-                                                          valueColor:
-                                                              AlwaysStoppedAnimation<
-                                                                  Color>(
-                                                            poolRatio >= 1.0
-                                                                ? const Color(
-                                                                    0xFFB91C1C)
-                                                                : poolRatio >=
-                                                                        0.75
-                                                                    ? const Color(
-                                                                        0xFFB45309)
-                                                                    : _teal,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
+                                                    ),
                                                   ),
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 );
                               },
                             );
