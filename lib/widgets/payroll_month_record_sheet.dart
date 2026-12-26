@@ -143,6 +143,16 @@ class PayrollMonthRecordSheet {
     return false;
   }
 
+  static void _popThenRun(BuildContext sheetCtx, VoidCallback action) {
+    final nav = Navigator.of(sheetCtx);
+    if (nav.canPop()) {
+      nav.pop();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      action();
+    });
+  }
+
   static Future<void> openIssueLoanOrTopUpDialog({
     required BuildContext context,
     required StoreModel store,
@@ -174,160 +184,171 @@ class PayrollMonthRecordSheet {
 
     await showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (dCtx) => StatefulBuilder(
         builder: (dCtx, setState) {
-          return AlertDialog(
-            title: Text(
-              isTopUp
-                  ? _tr('Add Loan Top-Up', 'लोन टॉप-अप जोड़ें')
-                  : _tr('Issue Staff Loan', 'नया स्टाफ़ लोन दें'),
-              style: const TextStyle(fontSize: 16),
-            ),
-            content: SizedBox(
-              width: 380,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4F1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        isTopUp
-                            ? _tr(
-                                'Adding top-up to ${employee.fullName}\'s active loan. No salary deduction happens until you press Deduct Loan.',
-                                '${employee.fullName} के चालू लोन में टॉप-अप जुड़ेगा। वेतन कटौती तभी होगी जब आप लोन काटें दबाएंगे।',
-                              )
-                            : _tr(
-                                'Creates a multi-month loan for ${employee.fullName}. Does not auto-deduct from salary.',
-                                '${employee.fullName} के लिए नया लोन बनेगा। वेतन से अपने आप कटौती नहीं होगी।',
-                              ),
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: _teal,
-                          fontWeight: FontWeight.w600,
+          final viewInsets = MediaQuery.viewInsetsOf(dCtx);
+          return AnimatedPadding(
+            duration: const Duration(milliseconds: 120),
+            padding: EdgeInsets.only(bottom: viewInsets.bottom > 0 ? 8 : 0),
+            child: AlertDialog(
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+              title: Text(
+                isTopUp
+                    ? _tr('Add Loan Top-Up', 'लोन टॉप-अप जोड़ें')
+                    : _tr('Issue Staff Loan', 'नया स्टाफ़ लोन दें'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380, maxHeight: 360),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F4F1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          isTopUp
+                              ? _tr(
+                                  'Adds to ${employee.fullName}\'s active loan. Manual Deduct Loan only.',
+                                  '${employee.fullName} के चालू लोन में जुड़ेगा।',
+                                )
+                              : _tr(
+                                  'Creates a loan for ${employee.fullName}. Does not auto-deduct from salary.',
+                                  '${employee.fullName} के लिए नया लोन बनेगा।',
+                                ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: _teal,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: amountCtrl,
-                      autofocus: true,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() => errorMsg = null),
-                      decoration: InputDecoration(
-                        labelText: _tr('Loan Amount (₹)', 'लोन राशि (₹)'),
-                        errorText: errorMsg,
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: rateCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: _tr('Annual Interest Rate (% p.a.)',
-                            'वार्षिक ब्याज दर (% p.a.)'),
-                        helperText: _tr(
-                          'Enter 0 for interest-free loan',
-                          'बिना ब्याज के लोन के लिए 0 लिखें',
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: amountCtrl,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        onChanged: (_) => setState(() => errorMsg = null),
+                        decoration: InputDecoration(
+                          labelText: _tr('Loan Amount (₹)', 'लोन राशि (₹)'),
+                          errorText: errorMsg,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
                         ),
-                        border: const OutlineInputBorder(),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: dateCtrl,
-                      decoration: InputDecoration(
-                        labelText:
-                            _tr('Issue Date (YYYY-MM-DD)', 'तारीख (YYYY-MM-DD)'),
-                        border: const OutlineInputBorder(),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: rateCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: _tr('Annual Interest Rate (% p.a.)',
+                              'वार्षिक ब्याज दर (% p.a.)'),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: reasonCtrl,
-                      decoration: InputDecoration(
-                        labelText:
-                            _tr('Reason / Remarks', 'कारण / टिप्पणी'),
-                        border: const OutlineInputBorder(),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: dateCtrl,
+                        decoration: InputDecoration(
+                          labelText: _tr(
+                              'Issue Date (YYYY-MM-DD)', 'तारीख (YYYY-MM-DD)'),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: reasonCtrl,
+                        decoration: InputDecoration(
+                          labelText: _tr('Reason / Remarks', 'कारण / टिप्पणी'),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dCtx).pop(),
-                child: Text(_tr('Cancel', 'रद्द करें')),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: _teal),
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final amt = double.tryParse(amountCtrl.text.trim()) ?? 0;
-                        if (amt <= 0) {
-                          setState(() => errorMsg = _tr(
-                              'Enter a valid loan amount greater than 0.',
-                              '0 से अधिक सही लोन राशि दर्ज करें।'));
-                          return;
-                        }
-                        final rate =
-                            double.tryParse(rateCtrl.text.trim()) ?? 0.0;
-                        final dateStr = dateCtrl.text.trim().isNotEmpty
-                            ? dateCtrl.text.trim()
-                            : defaultDate;
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dCtx).pop(),
+                  child: Text(_tr('Cancel', 'रद्द करें')),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _teal),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final amt =
+                              double.tryParse(amountCtrl.text.trim()) ?? 0;
+                          if (amt <= 0) {
+                            setState(() => errorMsg = _tr(
+                                'Enter a valid loan amount greater than 0.',
+                                '0 से अधिक सही लोन राशि दर्ज करें।'));
+                            return;
+                          }
+                          final rate =
+                              double.tryParse(rateCtrl.text.trim()) ?? 0.0;
+                          final dateStr = dateCtrl.text.trim().isNotEmpty
+                              ? dateCtrl.text.trim()
+                              : defaultDate;
 
-                        setState(() => saving = true);
-                        try {
-                          await payrollService.createOrTopUpLoan(
-                            store: store,
-                            employee: employee,
-                            amount: amt,
-                            annualInterestRate: rate,
-                            dateKey: dateStr,
-                            reason: reasonCtrl.text.trim(),
-                            loggedBy: loggedBy,
-                            existingActiveLoan:
-                                isTopUp ? existingActiveLoan : null,
-                          );
-                          if (!dCtx.mounted) return;
-                          Navigator.of(dCtx).pop();
-                          onToast(
-                            isTopUp
-                                ? _tr(
-                                    'Added ₹${amt.toStringAsFixed(0)} loan top-up for ${employee.fullName}.',
-                                    '${employee.fullName} के लोन में ₹${amt.toStringAsFixed(0)} जोड़े गए।',
-                                  )
-                                : _tr(
-                                    'Issued ₹${amt.toStringAsFixed(0)} loan to ${employee.fullName}.',
-                                    '${employee.fullName} को ₹${amt.toStringAsFixed(0)} का लोन दिया गया।',
-                                  ),
-                          );
-                        } catch (e) {
-                          setState(() {
-                            saving = false;
-                            errorMsg = e.toString();
-                          });
-                        }
-                      },
-                child: Text(
-                  saving
-                      ? _tr('Saving...', 'सेव हो रहा है...')
-                      : (isTopUp
-                          ? _tr('Add Top-Up', 'टॉप-अप जोड़ें')
-                          : _tr('Issue Loan', 'लोन दें')),
+                          setState(() => saving = true);
+                          try {
+                            await payrollService.createOrTopUpLoan(
+                              store: store,
+                              employee: employee,
+                              amount: amt,
+                              annualInterestRate: rate,
+                              dateKey: dateStr,
+                              reason: reasonCtrl.text.trim(),
+                              loggedBy: loggedBy,
+                              existingActiveLoan:
+                                  isTopUp ? existingActiveLoan : null,
+                            );
+                            if (!dCtx.mounted) return;
+                            Navigator.of(dCtx).pop();
+                            onToast(
+                              isTopUp
+                                  ? _tr(
+                                      'Added ₹${amt.toStringAsFixed(0)} loan top-up for ${employee.fullName}.',
+                                      '${employee.fullName} के लोन में ₹${amt.toStringAsFixed(0)} जोड़े गए।',
+                                    )
+                                  : _tr(
+                                      'Issued ₹${amt.toStringAsFixed(0)} loan to ${employee.fullName}.',
+                                      '${employee.fullName} को ₹${amt.toStringAsFixed(0)} का लोन दिया गया।',
+                                    ),
+                            );
+                          } catch (e) {
+                            setState(() {
+                              saving = false;
+                              errorMsg = e.toString();
+                            });
+                          }
+                        },
+                  child: Text(
+                    saving
+                        ? _tr('Saving...', 'सेव हो रहा है...')
+                        : (isTopUp
+                            ? _tr('Add Top-Up', 'टॉप-अप जोड़ें')
+                            : _tr('Issue Loan', 'लोन दें')),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -348,8 +369,7 @@ class PayrollMonthRecordSheet {
   }) async {
     final safeNetCap = preLoanNetSalary < 0 ? 0.0 : preLoanNetSalary;
     final safeLoanCap = availableLoanBalance < 0 ? 0.0 : availableLoanBalance;
-    final maxDeductible =
-        safeNetCap < safeLoanCap ? safeNetCap : safeLoanCap;
+    final maxDeductible = safeNetCap < safeLoanCap ? safeNetCap : safeLoanCap;
 
     final ctrl = TextEditingController(
       text: currentMonthLoanDeduction > 0
@@ -361,6 +381,7 @@ class PayrollMonthRecordSheet {
 
     await showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (dCtx) => StatefulBuilder(
         builder: (dCtx, setState) {
           final parsed = double.tryParse(ctrl.text.trim()) ?? 0.0;
@@ -371,94 +392,94 @@ class PayrollMonthRecordSheet {
             ),
             content: SizedBox(
               width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE6F4F1),
-                      borderRadius: BorderRadius.circular(10),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE6F4F1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _tr(
+                              'Available Net Salary (before loan): ₹${safeNetCap.toStringAsFixed(0)}',
+                              'उपलब्ध शुद्ध वेतन (लोन से पहले): ₹${safeNetCap.toStringAsFixed(0)}',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: _teal,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            _tr(
+                              'Loan Balance Available: ₹${safeLoanCap.toStringAsFixed(0)} • Max Allowed: ₹${maxDeductible.toStringAsFixed(0)}',
+                              'लोन शेष: ₹${safeLoanCap.toStringAsFixed(0)} • अधिकतम कटौती: ₹${maxDeductible.toStringAsFixed(0)}',
+                            ),
+                            style:
+                                const TextStyle(fontSize: 11.5, color: _navy),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _tr(
-                            'Available Net Salary (before loan): ₹${safeNetCap.toStringAsFixed(0)}',
-                            'उपलब्ध शुद्ध वेतन (लोन से पहले): ₹${safeNetCap.toStringAsFixed(0)}',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: _teal,
-                          ),
+                    if (currentMonthLoanDeduction > 0) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _tr(
+                          'Already deducted ₹${currentMonthLoanDeduction.toStringAsFixed(0)} for $monthKey. Applying replaces it.',
+                          '$monthKey में पहले से ₹${currentMonthLoanDeduction.toStringAsFixed(0)} कटे हैं।',
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _tr(
-                            'Loan Balance Available: ₹${safeLoanCap.toStringAsFixed(0)} • Max Allowed: ₹${maxDeductible.toStringAsFixed(0)}',
-                            'लोन शेष: ₹${safeLoanCap.toStringAsFixed(0)} • अधिकतम कटौती: ₹${maxDeductible.toStringAsFixed(0)}',
-                          ),
-                          style: const TextStyle(fontSize: 11.5, color: _navy),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFFB45309),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => setState(() => errorMsg = null),
+                      decoration: InputDecoration(
+                        labelText:
+                            _tr('Amount to Deduct (₹)', 'काटने की राशि (₹)'),
+                        errorText: errorMsg,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        ActionChip(
+                          label:
+                              Text('Max ₹${maxDeductible.toStringAsFixed(0)}'),
+                          onPressed: () => setState(() {
+                            ctrl.text = maxDeductible.toStringAsFixed(0);
+                            errorMsg = null;
+                          }),
+                        ),
+                        ActionChip(
+                          label: Text(_tr('Clear (₹0)', 'हटाएं (₹0)')),
+                          onPressed: () => setState(() {
+                            ctrl.text = '0';
+                            errorMsg = null;
+                          }),
                         ),
                       ],
                     ),
-                  ),
-                  if (currentMonthLoanDeduction > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _tr(
-                        'Already deducted ₹${currentMonthLoanDeduction.toStringAsFixed(0)} for $monthKey. Applying replaces (does not add to) it.',
-                        '$monthKey में पहले से ₹${currentMonthLoanDeduction.toStringAsFixed(0)} कटे हैं। यह इसे बदलेगा, जोड़ेगा नहीं।',
-                      ),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFFB45309),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                   ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: ctrl,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (_) => setState(() => errorMsg = null),
-                    decoration: InputDecoration(
-                      labelText:
-                          _tr('Amount to Deduct (₹)', 'काटने की राशि (₹)'),
-                      helperText: _tr(
-                        'Enter 0 to clear deduction for $monthKey',
-                        '$monthKey की कटौती हटाने के लिए 0 लिखें',
-                      ),
-                      errorText: errorMsg,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ActionChip(
-                        label: Text('Max ₹${maxDeductible.toStringAsFixed(0)}'),
-                        onPressed: () => setState(() {
-                          ctrl.text = maxDeductible.toStringAsFixed(0);
-                          errorMsg = null;
-                        }),
-                      ),
-                      ActionChip(
-                        label: Text(_tr('Clear (₹0)', 'हटाएं (₹0)')),
-                        onPressed: () => setState(() {
-                          ctrl.text = '0';
-                          errorMsg = null;
-                        }),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
             actions: [
@@ -479,7 +500,7 @@ class PayrollMonthRecordSheet {
                         }
                         if (parsed > maxDeductible) {
                           setState(() => errorMsg = _tr(
-                              'Cannot exceed ₹${maxDeductible.toStringAsFixed(0)} (prevents negative salary).',
+                              'Cannot exceed ₹${maxDeductible.toStringAsFixed(0)}.',
                               '₹${maxDeductible.toStringAsFixed(0)} से अधिक नहीं काट सकते।'));
                           return;
                         }
@@ -686,6 +707,8 @@ class PayrollMonthRecordSheet {
                                 children: [
                                   Text(
                                     '₹${slip.netPayable.toStringAsFixed(0)}',
+                                    maxLines: 1,
+                                    softWrap: false,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 20,
@@ -733,19 +756,23 @@ class PayrollMonthRecordSheet {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    Text(
-                                      isPoolUnlocked
-                                          ? _tr(
-                                              'Used ${poolUsed}m • Left ${poolLeft}m / ${graceLimit}m',
-                                              'उपयोग ${poolUsed}m • बाक़ी ${poolLeft}m / ${graceLimit}m',
-                                            )
-                                          : _tr(
-                                              'Need ${daysRemainingToUnlock % 1 == 0 ? daysRemainingToUnlock.toInt() : daysRemainingToUnlock.toStringAsFixed(1)} more days (Used ${poolUsed}m)',
-                                              '${daysRemainingToUnlock % 1 == 0 ? daysRemainingToUnlock.toInt() : daysRemainingToUnlock.toStringAsFixed(1)} दिन और (उपयोग ${poolUsed}m)',
-                                            ),
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.5,
+                                    Flexible(
+                                      child: Text(
+                                        isPoolUnlocked
+                                            ? _tr(
+                                                'Used ${poolUsed}m • Left ${poolLeft}m / ${graceLimit}m',
+                                                'उपयोग ${poolUsed}m • बाक़ी ${poolLeft}m / ${graceLimit}m',
+                                              )
+                                            : _tr(
+                                                'Need ${daysRemainingToUnlock % 1 == 0 ? daysRemainingToUnlock.toInt() : daysRemainingToUnlock.toStringAsFixed(1)}d (Used ${poolUsed}m)',
+                                                '${daysRemainingToUnlock % 1 == 0 ? daysRemainingToUnlock.toInt() : daysRemainingToUnlock.toStringAsFixed(1)} दिन और',
+                                              ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -988,59 +1015,57 @@ class _PayslipTab extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0xFFB7DFD7)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _tr(
-                          'Pre-Loan Net: ₹${preLoanNetSalary.toStringAsFixed(0)} • Loan Deducted: ₹${currentMonthLoanDeduction.toStringAsFixed(0)}',
-                          'लोन से पहले वेतन: ₹${preLoanNetSalary.toStringAsFixed(0)} • लोन कटौती: ₹${currentMonthLoanDeduction.toStringAsFixed(0)}',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: _navy,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _tr(
-                          'Loan Balance: ₹${grossBalance.toStringAsFixed(0)} (only deducted via Loan Ledger)',
-                          'लोन शेष: ₹${grossBalance.toStringAsFixed(0)} (केवल लोन लेज़र से कटेगा)',
-                        ),
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.black54),
-                      ),
-                    ],
+                Text(
+                  _tr(
+                    'Pre-Loan Net: ₹${preLoanNetSalary.toStringAsFixed(0)} • Loan Deducted: ₹${currentMonthLoanDeduction.toStringAsFixed(0)}',
+                    'लोन से पहले वेतन: ₹${preLoanNetSalary.toStringAsFixed(0)} • लोन कटौती: ₹${currentMonthLoanDeduction.toStringAsFixed(0)}',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: _navy,
                   ),
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  _tr(
+                    'Loan Balance: ₹${grossBalance.toStringAsFixed(0)} (only deducted via Loan Ledger)',
+                    'लोन शेष: ₹${grossBalance.toStringAsFixed(0)} (केवल लोन लेज़र से कटेगा)',
+                  ),
+                  style: const TextStyle(fontSize: 11, color: Colors.black54),
+                ),
                 if (!isMonthLocked) ...[
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: _navy),
-                    onPressed: () async {
-                      await PayrollMonthRecordSheet.openDeductFromSalaryDialog(
-                        context: context,
-                        store: store,
-                        payrollService: payrollService,
-                        loan: activeLoan!,
-                        monthKey: monthKey,
-                        preLoanNetSalary: preLoanNetSalary,
-                        currentMonthLoanDeduction: currentMonthLoanDeduction,
-                        availableLoanBalance: grossBalance,
-                        loggedBy: loggedBy,
-                        onToast: onToast,
-                      );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    },
-                    icon: const Icon(Icons.remove_circle_outline, size: 16),
-                    label: Text(
-                      currentMonthLoanDeduction > 0
-                          ? _tr('Edit Loan Ded', 'कटौती बदलें')
-                          : _tr('Deduct Loan', 'लोन काटें'),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _navy),
+                      onPressed: () async {
+                        await PayrollMonthRecordSheet.openDeductFromSalaryDialog(
+                          context: context,
+                          store: store,
+                          payrollService: payrollService,
+                          loan: activeLoan!,
+                          monthKey: monthKey,
+                          preLoanNetSalary: preLoanNetSalary,
+                          currentMonthLoanDeduction: currentMonthLoanDeduction,
+                          availableLoanBalance: grossBalance,
+                          loggedBy: loggedBy,
+                          onToast: onToast,
+                        );
+                        if (ctx.mounted && Navigator.of(ctx).canPop()) {
+                          Navigator.of(ctx).pop();
+                        }
+                      },
+                      icon: const Icon(Icons.remove_circle_outline, size: 16),
+                      label: Text(
+                        currentMonthLoanDeduction > 0
+                            ? _tr('Edit Loan Ded', 'कटौती बदलें')
+                            : _tr('Deduct Loan', 'लोन काटें'),
+                      ),
                     ),
                   ),
                 ],
@@ -1054,10 +1079,8 @@ class _PayslipTab extends StatelessWidget {
             if (canLogTx && !isMonthLocked)
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: _teal),
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  onAddEntry();
-                },
+                onPressed: () =>
+                    PayrollMonthRecordSheet._popThenRun(ctx, onAddEntry),
                 icon: const Icon(Icons.add_card_rounded, size: 18),
                 label: Text(_tr('Add Advance / Ded', 'एडवांस / कटौती')),
               ),
@@ -1105,10 +1128,12 @@ class _PayslipTab extends StatelessWidget {
                 );
                 await Clipboard.setData(ClipboardData(text: text));
                 if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                onToast(
-                  _tr('Copied WhatsApp summary for ${emp.fullName}.',
-                      '${emp.fullName} का WhatsApp सारांश कॉपी हुआ।'),
+                PayrollMonthRecordSheet._popThenRun(
+                  ctx,
+                  () => onToast(
+                    _tr('Copied WhatsApp summary for ${emp.fullName}.',
+                        '${emp.fullName} का WhatsApp सारांश कॉपी हुआ।'),
+                  ),
                 );
               },
               icon: const Icon(Icons.copy_rounded, size: 18),
@@ -1225,9 +1250,11 @@ class _PayslipTab extends StatelessWidget {
                                 tx.txId,
                               );
                               if (!ctx.mounted) return;
-                              Navigator.of(ctx).pop();
-                              onToast(_tr('Removed transaction entry.',
-                                  'प्रविष्टि हटाई गई।'));
+                              PayrollMonthRecordSheet._popThenRun(
+                                ctx,
+                                () => onToast(_tr('Removed transaction entry.',
+                                    'प्रविष्टि हटाई गई।')),
+                              );
                             },
                           )
                         : null,
@@ -1447,63 +1474,56 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Text(
+                '₹${preview.closingBalance.toStringAsFixed(0)}',
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: _navy,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _tr(
+                  'Projected Closing • Principal ₹${widget.loan.principalAmount.toStringAsFixed(0)} • ${widget.loan.status.toUpperCase()}',
+                  'अनुमानित शेष • मूलधन ₹${widget.loan.principalAmount.toStringAsFixed(0)}',
+                ),
+                style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '₹${preview.closingBalance.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: _navy,
-                          ),
-                        ),
-                        Text(
-                          _tr(
-                            'Projected Closing • Principal ₹${widget.loan.principalAmount.toStringAsFixed(0)} • ${widget.loan.status.toUpperCase()}',
-                            'अनुमानित शेष • मूलधन ₹${widget.loan.principalAmount.toStringAsFixed(0)}',
-                          ),
-                          style: const TextStyle(
-                              fontSize: 11.5, color: Colors.black54),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      if (canEdit)
-                        FilledButton.tonalIcon(
-                          onPressed: () => PayrollMonthRecordSheet
-                              .openIssueLoanOrTopUpDialog(
-                            context: context,
-                            store: widget.store,
-                            payrollService: widget.payrollService,
-                            employee: widget.emp,
-                            monthKey: widget.monthKey,
-                            existingActiveLoan: widget.loan.status != 'closed'
-                                ? widget.loan
-                                : null,
-                            loggedBy: widget.loggedBy,
-                            onToast: widget.onToast,
-                          ),
-                          icon: const Icon(Icons.add_rounded, size: 16),
-                          label: Text(_tr('Top-Up', 'टॉप-अप')),
-                        ),
-                      OutlinedButton.icon(
-                        onPressed: () => widget.payrollService
-                            .printOrDownloadLoanStatementPdf(
-                          store: widget.store,
-                          loan: widget.loan,
-                          ledger: ledger,
-                        ),
-                        icon: const Icon(Icons.description_outlined, size: 16),
-                        label: Text(_tr('Loan PDF', 'लोन PDF')),
+                  if (canEdit)
+                    FilledButton.tonalIcon(
+                      onPressed: () => PayrollMonthRecordSheet
+                          .openIssueLoanOrTopUpDialog(
+                        context: context,
+                        store: widget.store,
+                        payrollService: widget.payrollService,
+                        employee: widget.emp,
+                        monthKey: widget.monthKey,
+                        existingActiveLoan: widget.loan.status != 'closed'
+                            ? widget.loan
+                            : null,
+                        loggedBy: widget.loggedBy,
+                        onToast: widget.onToast,
                       ),
-                    ],
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: Text(_tr('Top-Up', 'टॉप-अप')),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        widget.payrollService.printOrDownloadLoanStatementPdf(
+                      store: widget.store,
+                      loan: widget.loan,
+                      ledger: ledger,
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 16),
+                    label: Text(_tr('Loan PDF', 'लोन PDF')),
                   ),
                 ],
               ),
@@ -1519,7 +1539,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                   children: [
                     Text(
                       _tr(
-                        '${widget.monthKey} Breakdown: Opening ₹${openingBal.toStringAsFixed(0)} + Top-Up ₹${topUpAdded.toStringAsFixed(0)} − Salary Ded ₹${salaryDeducted.toStringAsFixed(0)} − Cash ₹${preview.cashRepaid.toStringAsFixed(0)} − Waiver ₹${preview.waiverAmount.toStringAsFixed(0)} + Int ₹${preview.interestCharged.toStringAsFixed(0)}',
+                        '${widget.monthKey}: Opening ₹${openingBal.toStringAsFixed(0)} + Top-Up ₹${topUpAdded.toStringAsFixed(0)} − Salary ₹${salaryDeducted.toStringAsFixed(0)} − Cash ₹${preview.cashRepaid.toStringAsFixed(0)} − Waiver ₹${preview.waiverAmount.toStringAsFixed(0)} + Int ₹${preview.interestCharged.toStringAsFixed(0)}',
                         '${widget.monthKey} हिसाब: ब्याज ₹${preview.interestCharged.toStringAsFixed(0)} • शेष ₹${preview.closingBalance.toStringAsFixed(0)}',
                       ),
                       style: const TextStyle(
@@ -1530,10 +1550,15 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _tr(
-                        'Salary deduction is ₹0 until you press Deduct Loan on the Payslip tab.',
-                        'वेतन कटौती ₹0 रहेगी जब तक आप वेतन पर्ची पर लोन काटें न दबाएं।',
-                      ),
+                      salaryDeducted > 0
+                          ? _tr(
+                              'Salary deduction for ${widget.monthKey} is ₹${salaryDeducted.toStringAsFixed(0)} (edit on Payslip tab).',
+                              '${widget.monthKey} की वेतन कटौती ₹${salaryDeducted.toStringAsFixed(0)} है।',
+                            )
+                          : _tr(
+                              'No salary deduction applied yet for ${widget.monthKey}.',
+                              '${widget.monthKey} के लिए अभी वेतन कटौती लागू नहीं है।',
+                            ),
                       style: const TextStyle(fontSize: 11, color: _navy),
                     ),
                   ],
@@ -1551,11 +1576,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        labelText: _tr('Cash / UPI Paid (₹)', 'नकद / UPI (₹)'),
-                        helperText: _tr(
-                          'Direct payment outside salary',
-                          'वेतन के बाहर सीधा भुगतान',
-                        ),
+                        labelText: _tr('Cash / UPI (₹)', 'नकद / UPI (₹)'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1570,11 +1591,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        labelText: _tr('Admin Waiver (₹)', 'छूट / माफ़ी (₹)'),
-                        helperText: _tr(
-                          'Forgiven balance (not on payslip)',
-                          'माफ़ राशि (पर्ची पर नहीं कटती)',
-                        ),
+                        labelText: _tr('Waiver (₹)', 'छूट / माफ़ी (₹)'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1594,11 +1611,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                           const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        labelText: _tr('Interest Rate % p.a.', 'ब्याज दर %'),
-                        helperText: _tr(
-                          'Reducing balance on remaining',
-                          'बचे शेष पर घटता ब्याज',
-                        ),
+                        labelText: _tr('Rate % p.a.', 'ब्याज दर %'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1668,6 +1681,7 @@ class _LoanLedgerTabState extends State<_LoanLedgerTab> {
                         ? () async {
                             final confirm = await showDialog<bool>(
                               context: context,
+                              useRootNavigator: true,
                               builder: (dCtx) => AlertDialog(
                                 title: Text(_tr('Confirm Loan Settlement',
                                     'लोन बंद करने की पुष्टि')),
