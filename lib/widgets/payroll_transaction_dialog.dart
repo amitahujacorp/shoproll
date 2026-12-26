@@ -27,14 +27,32 @@ class PayrollTransactionDialog {
     if (employees.isEmpty) return;
 
     EmployeeModel selectedEmp = preselected ?? employees.first;
-    String txType = suggestedRoundOff != null ? 'adjustment' : 'loan';
+    bool isLoanMode = suggestedRoundOff == null;
+    String txType = suggestedRoundOff != null ? 'adjustment' : 'advance';
+
+    AdvanceLoanModel? activeLoanFor(String uid) {
+      for (final l in storeLoans) {
+        if (l.uid == uid && l.status != 'closed') return l;
+      }
+      return null;
+    }
+
+    final initialLoan = activeLoanFor(selectedEmp.uid);
     final amountCtrl = TextEditingController(
       text: suggestedRoundOff != null
           ? suggestedRoundOff.toStringAsFixed(0)
           : '',
     );
-    final rateCtrl = TextEditingController(text: '12');
-    final recoveryCtrl = TextEditingController(text: '2000');
+    final rateCtrl = TextEditingController(
+      text: initialLoan != null
+          ? initialLoan.annualInterestRate.toStringAsFixed(1)
+          : '12',
+    );
+    final recoveryCtrl = TextEditingController(
+      text: initialLoan != null && initialLoan.defaultMonthlyRecovery > 0
+          ? initialLoan.defaultMonthlyRecovery.toStringAsFixed(0)
+          : '2000',
+    );
     final remarksCtrl = TextEditingController(
       text: suggestedRoundOff != null ? 'Month-end payout round-off' : '',
     );
@@ -44,27 +62,21 @@ class PayrollTransactionDialog {
     );
     bool saving = false;
 
-    AdvanceLoanModel? activeLoanFor(String uid) {
-      for (final l in storeLoans) {
-        if (l.uid == uid && l.status != 'closed') return l;
-      }
-      return null;
-    }
-
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final activeLoan = activeLoanFor(selectedEmp.uid);
-          final isLoanMode = txType == 'loan';
 
           return AlertDialog(
             title: Row(
               children: [
                 Expanded(
                   child: Text(
-                    _tr('Add Loan / Advance / Adjust',
-                        'लोन / एडवांस / समायोजन जोड़ें'),
+                    isLoanMode
+                        ? _tr('Loan / Top-Up', 'लोन / टॉप-अप')
+                        : _tr('Advance / Bonus / Adjust',
+                            'एडवांस / बोनस / समायोजन'),
                     style: const TextStyle(fontSize: 16),
                   ),
                 ),
@@ -74,165 +86,194 @@ class PayrollTransactionDialog {
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: selectedEmp.uid,
-                    decoration: InputDecoration(
-                      labelText: _tr('Employee', 'कर्मचारी'),
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: employees
-                        .map(
-                          (e) => DropdownMenuItem(
-                            value: e.uid,
-                            child: Text('${e.fullName} (@${e.username})'),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (uid) {
-                      if (uid == null) return;
-                      setDialogState(() {
-                        selectedEmp =
-                            employees.firstWhere((e) => e.uid == uid);
-                        final loan = activeLoanFor(uid);
-                        if (loan != null) {
-                          rateCtrl.text = loan.annualInterestRate.toStringAsFixed(1);
-                          if (loan.defaultMonthlyRecovery > 0) {
-                            recoveryCtrl.text =
-                                loan.defaultMonthlyRecovery.toStringAsFixed(0);
-                          }
-                        }
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    value: txType,
-                    decoration: InputDecoration(
-                      labelText: _tr('Entry Type', 'प्रविष्टि प्रकार'),
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'loan',
-                        child: Text(_tr('Loan / Top-Up (Multi-Month)',
-                            'लोन / टॉप-अप (कई महीने)')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'advance',
-                        child: Text(_tr('Same-Month Advance (-)',
-                            'इसी महीने का एडवांस (-)')),
-                      ),
-                      DropdownMenuItem(
-                          value: 'bonus',
-                          child: Text(_tr('Bonus (+)', 'बोनस (+)'))),
-                      DropdownMenuItem(
-                          value: 'deduction',
-                          child: Text(_tr('Deduction (-)', 'कटौती (-)'))),
-                      DropdownMenuItem(
-                        value: 'adjustment',
-                        child: Text(
-                            _tr('Adjustment (+ or -)', 'समायोजन (+ या -)')),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => txType = v);
-                    },
-                  ),
-                  if (isLoanMode && activeLoan != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4F1),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFB7DFD7)),
-                      ),
-                      child: Text(
-                        _tr(
-                          'Active loan found (Principal ₹${activeLoan.principalAmount.toStringAsFixed(0)}, Rate ${activeLoan.annualInterestRate.toStringAsFixed(1)}%). Amount will be added as a Top-Up.',
-                          'सक्रिय लोन मौजूद (मूलधन ₹${activeLoan.principalAmount.toStringAsFixed(0)}, दर ${activeLoan.annualInterestRate.toStringAsFixed(1)}%)। यह टॉप-अप में जुड़ेगा।',
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<bool>(
+                      segments: [
+                        ButtonSegment<bool>(
+                          value: true,
+                          label: Text(_tr('Loan / Top-Up', 'लोन')),
+                          icon: const Icon(Icons.account_balance_wallet_outlined,
+                              size: 16),
                         ),
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: _teal,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      signed: true,
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                          RegExp(r'^-?\d*\.?\d*')),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: isLoanMode && activeLoan != null
-                          ? _tr('Top-Up Amount (₹)', 'टॉप-अप राशि (₹)')
-                          : _tr('Amount (₹)', 'राशि (₹)'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  if (isLoanMode) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: rateCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: InputDecoration(
-                              labelText: _tr('Interest % p.a.', 'ब्याज % सालाना'),
-                              helperText: _tr('0 = free', '0 = बिना ब्याज'),
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: recoveryCtrl,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: InputDecoration(
-                              labelText: _tr('Default EMI (₹)', 'मासिक कटौती (₹)'),
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
+                        ButtonSegment<bool>(
+                          value: false,
+                          label: Text(_tr('Salary Entry', 'वेतन एंट्री')),
+                          icon: const Icon(Icons.receipt_long_outlined,
+                              size: 16),
                         ),
                       ],
+                      selected: {isLoanMode},
+                      onSelectionChanged: (s) {
+                        setDialogState(() => isLoanMode = s.first);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedEmp.uid,
+                      decoration: InputDecoration(
+                        labelText: _tr('Employee', 'कर्मचारी'),
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: employees
+                          .map(
+                            (e) => DropdownMenuItem(
+                              value: e.uid,
+                              child: Text('${e.fullName} (@${e.username})'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (uid) {
+                        if (uid == null) return;
+                        setDialogState(() {
+                          selectedEmp =
+                              employees.firstWhere((e) => e.uid == uid);
+                          final loan = activeLoanFor(uid);
+                          if (loan != null) {
+                            rateCtrl.text =
+                                loan.annualInterestRate.toStringAsFixed(1);
+                            if (loan.defaultMonthlyRecovery > 0) {
+                              recoveryCtrl.text = loan.defaultMonthlyRecovery
+                                  .toStringAsFixed(0);
+                            }
+                          }
+                        });
+                      },
+                    ),
+                    if (!isLoanMode) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        value: txType,
+                        decoration: InputDecoration(
+                          labelText: _tr('Entry Type', 'प्रविष्टि प्रकार'),
+                          border: const OutlineInputBorder(),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'advance',
+                            child: Text(_tr('Same-Month Advance (-)',
+                                'इसी महीने का एडवांस (-)')),
+                          ),
+                          DropdownMenuItem(
+                              value: 'bonus',
+                              child: Text(_tr('Bonus (+)', 'बोनस (+)'))),
+                          DropdownMenuItem(
+                              value: 'deduction',
+                              child: Text(_tr('Deduction (-)', 'कटौती (-)'))),
+                          DropdownMenuItem(
+                            value: 'adjustment',
+                            child: Text(
+                                _tr('Adjustment (+ or -)', 'समायोजन (+ या -)')),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setDialogState(() => txType = v);
+                        },
+                      ),
+                    ],
+                    if (isLoanMode && activeLoan != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F4F1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFB7DFD7)),
+                        ),
+                        child: Text(
+                          _tr(
+                            'Active loan exists (Principal ₹${activeLoan.principalAmount.toStringAsFixed(0)}). Entered amount adds as a Top-Up—not deducted from this month\'s salary.',
+                            'सक्रिय लोन मौजूद (मूलधन ₹${activeLoan.principalAmount.toStringAsFixed(0)})। यह टॉप-अप में जुड़ेगा, इस माह के वेतन से नहीं कटेगा।',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _teal,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: amountCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'^-?\d*\.?\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: isLoanMode && activeLoan != null
+                            ? _tr('Top-Up Amount (₹)', 'टॉप-अप राशि (₹)')
+                            : _tr('Amount (₹)', 'राशि (₹)'),
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    if (isLoanMode) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: rateCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: InputDecoration(
+                                labelText:
+                                    _tr('Interest % p.a.', 'ब्याज % सालाना'),
+                                helperText: _tr('0 = free', '0 = बिना ब्याज'),
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: recoveryCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: InputDecoration(
+                                labelText:
+                                    _tr('Default EMI (₹)', 'मासिक कटौती (₹)'),
+                                helperText:
+                                    _tr('Editable monthly', 'हर माह बदलें'),
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: dateCtrl,
+                      decoration: InputDecoration(
+                        labelText:
+                            _tr('Date (YYYY-MM-DD)', 'तारीख (YYYY-MM-DD)'),
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: remarksCtrl,
+                      decoration: InputDecoration(
+                        labelText: _tr('Remarks / Reason', 'कारण / टिप्पणी'),
+                        border: const OutlineInputBorder(),
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: dateCtrl,
-                    decoration: InputDecoration(
-                      labelText: _tr('Date (YYYY-MM-DD)', 'तारीख (YYYY-MM-DD)'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: remarksCtrl,
-                    decoration: InputDecoration(
-                      labelText: _tr('Remarks / Reason', 'कारण / टिप्पणी'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
             actions: [
@@ -241,6 +282,7 @@ class PayrollTransactionDialog {
                 child: Text(_tr('Cancel', 'रद्द करें')),
               ),
               FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _teal),
                 onPressed: saving
                     ? null
                     : () async {
