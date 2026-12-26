@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../models/attendance_model.dart';
 import '../models/employee_model.dart';
 import '../models/payroll_models.dart';
@@ -231,8 +230,52 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                   (sum, s) => sum + s.advanceTotal,
                                 );
 
+                                final showBottomActionBar = _canLogTx &&
+                                    !isMonthLocked &&
+                                    employees.isNotEmpty;
+
                                 return Scaffold(
                                   backgroundColor: Colors.transparent,
+                                  bottomNavigationBar: showBottomActionBar
+                                      ? SafeArea(
+                                          child: Container(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                12, 8, 12, 8),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.white,
+                                              border: Border(
+                                                top: BorderSide(
+                                                    color: _surfaceBorder),
+                                              ),
+                                            ),
+                                            child: FilledButton.icon(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor: _teal,
+                                                minimumSize:
+                                                    const Size.fromHeight(46),
+                                              ),
+                                              onPressed: () =>
+                                                  PayrollTransactionDialog.show(
+                                                context: context,
+                                                store: widget.store,
+                                                currentUser: widget.currentUser,
+                                                payrollService: _payrollService,
+                                                monthKey: monthKey,
+                                                employees: employees,
+                                                onToast: _toast,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.add_card_rounded),
+                                              label: Text(
+                                                _tr(
+                                                  'Add Advance / Deduction',
+                                                  'एडवांस / कटौती जोड़ें',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : null,
                                   body: ListView(
                                     padding: const EdgeInsets.fromLTRB(
                                         12, 12, 12, 32),
@@ -467,37 +510,6 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                     spacing: 8,
                                                     runSpacing: 8,
                                                     children: [
-                                                      if (_canLogTx &&
-                                                          !isMonthLocked &&
-                                                          employees.isNotEmpty)
-                                                        FilledButton.icon(
-                                                          style: FilledButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                _teal,
-                                                          ),
-                                                          onPressed: () =>
-                                                              PayrollTransactionDialog
-                                                                  .show(
-                                                            context: context,
-                                                            store: widget.store,
-                                                            currentUser: widget
-                                                                .currentUser,
-                                                            payrollService:
-                                                                _payrollService,
-                                                            monthKey: monthKey,
-                                                            employees:
-                                                                employees,
-                                                            onToast: _toast,
-                                                          ),
-                                                          icon: const Icon(
-                                                              Icons
-                                                                  .add_card_rounded,
-                                                              size: 18),
-                                                          label: Text(_tr(
-                                                              'Add Advance',
-                                                              'एडवांस जोड़ें')),
-                                                        ),
                                                       if (_isAdmin)
                                                         FilledButton.tonalIcon(
                                                           onPressed: _locking
