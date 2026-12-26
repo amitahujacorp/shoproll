@@ -11,9 +11,9 @@ class AppLocaleController extends ValueNotifier<Locale> {
   Future<void> loadSavedLocale() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final code = prefs.getString(kShopRollLocalePrefKey);
+      final String? code = prefs.getString(kShopRollLocalePrefKey);
       if (code == 'hi' || code == 'en') {
-        value = Locale(code);
+        value = Locale(code!);
       }
     } catch (_) {
       // Keep default Locale('en') if preferences are unavailable.
