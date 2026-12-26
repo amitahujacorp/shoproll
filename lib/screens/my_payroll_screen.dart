@@ -11,11 +11,13 @@ import '../services/store_service.dart';
 class MyPayrollScreen extends StatefulWidget {
   final EmployeeModel employee;
   final StoreModel store;
+  final String appVersion;
 
   const MyPayrollScreen({
     super.key,
     required this.employee,
     required this.store,
+    this.appVersion = 'v0.7.0',
   });
 
   @override
@@ -32,6 +34,9 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
 
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   bool _revealAmounts = false;
+  bool _hindiMode = false;
+
+  String _tr(String en, String hi) => _hindiMode ? hi : en;
 
   void _changeMonth(int delta) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
@@ -51,15 +56,15 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
   String _friendlyStatusLabel(String status) {
     switch (status.toLowerCase()) {
       case 'present':
-        return 'Present';
+        return _tr('Present', 'उपस्थित');
       case 'half_day':
-        return 'Half Day';
+        return _tr('Half Day', 'आधा दिन');
       case 'absent':
-        return 'Absent';
+        return _tr('Absent', 'अनुपस्थित');
       case 'paid_off':
-        return 'Paid Off';
+        return _tr('Paid Off', 'पेड छुट्टी');
       case 'leave':
-        return 'Paid Leave';
+        return _tr('Paid Leave', 'मंज़ूर छुट्टी');
       default:
         return status.replaceAll('_', ' ');
     }
@@ -87,19 +92,107 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
         : '--:--';
     final outStr = a.punchOutTime != null
         ? AttendanceService.formatTime24(a.punchOutTime!)
-        : 'Not Punched Out';
+        : _tr('Not Punched Out', 'आउट नहीं हुआ');
 
     final parts = <String>[
-      'Punch In $inStr',
-      'Punch Out $outStr',
-      'Worked ${a.workedHours.toStringAsFixed(1)}h',
-      if (a.breakMinutes > 0) 'Break ${a.breakMinutes}m',
-      if (a.lateMinutes > 0) 'Late Arrival ${a.lateMinutes}m',
-      if (a.earlyLeaveMinutes > 0) 'Left Early ${a.earlyLeaveMinutes}m',
-      if (a.overtimeMinutes > 0) 'Overtime ${a.overtimeMinutes}m',
-      if (a.isManualOverride) 'Edited by Admin',
+      '${_tr("In", "इन")} $inStr',
+      '${_tr("Out", "आउट")} $outStr',
+      '${_tr("Net", "नेट")} ${a.workedHours.toStringAsFixed(1)}h',
+      if (a.breakMinutes > 0) '${_tr("Break", "ब्रेक")} ${a.breakMinutes}m',
+      if (a.lateMinutes > 0) '${_tr("Late In", "देर से आए")} ${a.lateMinutes}m',
+      if (a.earlyLeaveMinutes > 0)
+        '${_tr("Early Out", "जल्दी गए")} ${a.earlyLeaveMinutes}m',
+      if (a.overtimeMinutes > 0)
+        '${_tr("Overtime", "ओवरटाइम")} ${a.overtimeMinutes}m',
+      if (a.isManualOverride) _tr('Edited by Admin', 'एडमिन ने बदला'),
     ];
     return parts.join(' • ');
+  }
+
+  void _showCapsuleGuideSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text(
+              _tr('Attendance Capsule Guide', 'अटेंडेंस कार्ड का मतलब'),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: _navy,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _guideRow(
+              'P (Present)',
+              _tr('Full qualifying shift worked (1.0 day).',
+                  'पूरा दिन काम किया (1.0 दिन गिना जाता है)।'),
+            ),
+            _guideRow(
+              'H (Half Day)',
+              _tr('Partial shift (counts as 0.5 day).',
+                  'आधा दिन (0.5 दिन गिना जाता है)।'),
+            ),
+            _guideRow(
+              'Off (Paid Off)',
+              _tr('Scheduled weekly paid rest day (no punch-in needed).',
+                  'हफ़्ते की तय पेड छुट्टी (पंच-इन ज़रूरी नहीं)।'),
+            ),
+            _guideRow(
+              'Ab (Absent)',
+              _tr('Working day with no attendance or approved leave.',
+                  'बिना हाज़िरी या छुट्टी वाला कार्यदिवस।'),
+            ),
+            _guideRow(
+              'Net (Net Hrs)',
+              _tr('Total worked hours from Punch In to Out minus breaks.',
+                  'ब्रेक घटाकर कुल काम के घंटे।'),
+            ),
+            _guideRow(
+              'Late In',
+              _tr('Times (Nx) & total minutes (Ym) arrived after shift start.',
+                  'कितनी बार (Nx) और कितने मिनट (Ym) देर से आए।'),
+            ),
+            _guideRow(
+              'Early Out',
+              _tr('Times (Nx) & total minutes (Ym) left before shift end.',
+                  'कितनी बार (Nx) और कितने मिनट (Ym) जल्दी गए।'),
+            ),
+            _guideRow(
+              'OT (Overtime)',
+              _tr('Admin-approved extra minutes worked.',
+                  'मंज़ूर अतिरिक्त समय।'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _guideRow(String title, String desc) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 118,
+            child: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w700, color: _teal),
+            ),
+          ),
+          Expanded(child: Text(desc, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
   }
 
   @override
@@ -175,18 +268,14 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                               isMonthLocked: isMonthLocked,
                             );
 
-                        final attendedEquivalent =
-                            slip.presentDays + (slip.halfDays * 0.5);
-                        final minDays =
-                            widget.store.minDaysForFullGracePool.clamp(1, 31);
-                        final isPoolUnlocked = attendedEquivalent >= minDays;
-                        final daysRemaining =
-                            (minDays - attendedEquivalent).clamp(0.0, 31.0);
-
+                        final lateCount =
+                            myAtt.where((a) => a.lateMinutes > 0).length;
                         final lateMinsTotal = myAtt.fold<int>(
                           0,
                           (sum, a) => sum + a.lateMinutes,
                         );
+                        final earlyCount =
+                            myAtt.where((a) => a.earlyLeaveMinutes > 0).length;
                         final earlyMinsTotal = myAtt.fold<int>(
                           0,
                           (sum, a) => sum + a.earlyLeaveMinutes,
@@ -195,6 +284,14 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                           0,
                           (sum, a) => sum + a.breakMinutes,
                         );
+
+                        final attendedEquivalent =
+                            slip.presentDays + (slip.halfDays * 0.5);
+                        final minDays =
+                            widget.store.minDaysForFullGracePool.clamp(1, 31);
+                        final isPoolUnlocked = attendedEquivalent >= minDays;
+                        final daysRemaining =
+                            (minDays - attendedEquivalent).clamp(0.0, 31.0);
                         final graceUsed =
                             lateMinsTotal + earlyMinsTotal + breakMinsTotal;
                         final graceLimit = slip.graceMinutesAllowed;
@@ -203,10 +300,6 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                         final graceProgress = graceLimit > 0
                             ? (graceUsed / graceLimit).clamp(0.0, 1.0)
                             : 0.0;
-
-                        final extraHours =
-                            (slip.totalNetWorkedHours - (slip.presentDays * 8))
-                                .clamp(0.0, 999.0);
 
                         return ListView(
                           padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
@@ -240,71 +333,48 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                         top: Radius.circular(17),
                                       ),
                                     ),
-                                    child: Column(
+                                    child: Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            IconButton(
-                                              icon: const Icon(
-                                                Icons.chevron_left_rounded,
-                                                color: Colors.white,
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.chevron_left_rounded,
+                                            color: Colors.white,
+                                          ),
+                                          onPressed: () => _changeMonth(-1),
+                                        ),
+                                        Expanded(
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                '${widget.employee.fullName} • $monthKey',
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
-                                              onPressed: () => _changeMonth(-1),
-                                            ),
-                                            Expanded(
-                                              child: Column(
-                                                children: [
-                                                  Text(
-                                                    'My Attendance • $monthKey',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 2,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.white
-                                                          .withValues(
-                                                              alpha: 0.18),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              99),
-                                                    ),
-                                                    child: Text(
-                                                      isMonthLocked
-                                                          ? 'LOCKED PAYSLIP'
-                                                          : 'MONTHLY FIXED',
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 10.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                '@${widget.employee.username} • ${widget.appVersion}',
+                                                style: const TextStyle(
+                                                  color: Colors.white70,
+                                                  fontSize: 11.5,
+                                                ),
                                               ),
-                                            ),
-                                            IconButton(
-                                              icon: Icon(
-                                                Icons.chevron_right_rounded,
-                                                color: isCurrentMonth
-                                                    ? Colors.white30
-                                                    : Colors.white,
-                                              ),
-                                              onPressed: isCurrentMonth
-                                                  ? null
-                                                  : () => _changeMonth(1),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: isCurrentMonth
+                                                ? Colors.white30
+                                                : Colors.white,
+                                          ),
+                                          onPressed: isCurrentMonth
+                                              ? null
+                                              : () => _changeMonth(1),
                                         ),
                                       ],
                                     ),
@@ -315,42 +385,73 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
+                                        Row(
+                                          children: [
+                                            OutlinedButton.icon(
+                                              onPressed: () => setState(
+                                                () => _hindiMode = !_hindiMode,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.translate_rounded,
+                                                  size: 16),
+                                              label: Text(_hindiMode
+                                                  ? 'English'
+                                                  : 'हिंदी'),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            TextButton.icon(
+                                              onPressed: _showCapsuleGuideSheet,
+                                              icon: const Icon(
+                                                  Icons.help_outline_rounded,
+                                                  size: 18),
+                                              label: Text(_tr(
+                                                  'What do P / Off / Net mean?',
+                                                  'P / Off / Net का मतलब')),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
                                         Wrap(
-                                          spacing: 8,
-                                          runSpacing: 8,
+                                          spacing: 6,
+                                          runSpacing: 6,
                                           children: [
                                             _countPill(
-                                              'Present: ${slip.presentDays}',
+                                              'P: ${slip.presentDays}',
                                               const Color(0xFF0F766E),
                                               const Color(0xFFCCFBF1),
                                             ),
                                             _countPill(
-                                              'Half Day: ${slip.halfDays}',
+                                              'H: ${slip.halfDays}',
                                               const Color(0xFFB45309),
                                               const Color(0xFFFEF3C7),
                                             ),
                                             _countPill(
-                                              'Absent: ${slip.absentDays}',
+                                              'Off: ${slip.paidOffDays}',
+                                              const Color(0xFF1D4ED8),
+                                              const Color(0xFFDBEAFE),
+                                            ),
+                                            _countPill(
+                                              'Ab: ${slip.absentDays}',
                                               const Color(0xFFB91C1C),
                                               const Color(0xFFFEE2E2),
                                             ),
                                             _countPill(
-                                              'Late Arrivals: ${lateMinsTotal}m',
-                                              const Color(0xFFB45309),
-                                              const Color(0xFFFEF3C7),
-                                            ),
-                                            _countPill(
-                                              'Early Departures: ${earlyMinsTotal}m',
-                                              const Color(0xFFB91C1C),
-                                              const Color(0xFFFEE2E2),
-                                            ),
-                                            _countPill(
-                                              'Extra Hrs: ${extraHours.toStringAsFixed(1)}h',
+                                              'Net: ${slip.totalNetWorkedHours.toStringAsFixed(1)}h',
                                               _navy,
                                               const Color(0xFFE8EEF5),
                                             ),
                                             _countPill(
-                                              'Overtime: ${slip.totalOvertimeMinutes}m',
+                                              '${_tr("Late In", "देर से आए")}: ${lateCount}x • ${lateMinsTotal}m',
+                                              const Color(0xFFB45309),
+                                              const Color(0xFFFEF3C7),
+                                            ),
+                                            _countPill(
+                                              '${_tr("Early Out", "जल्दी गए")}: ${earlyCount}x • ${earlyMinsTotal}m',
+                                              const Color(0xFFB91C1C),
+                                              const Color(0xFFFEE2E2),
+                                            ),
+                                            _countPill(
+                                              'OT: ${slip.totalOvertimeMinutes}m',
                                               const Color(0xFF6D28D9),
                                               const Color(0xFFEDE9FE),
                                             ),
@@ -371,31 +472,23 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  const Icon(
-                                                    Icons.hourglass_bottom_rounded,
-                                                    size: 18,
-                                                    color: Color(0xFFB45309),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    child: Text(
-                                                      isPoolUnlocked
-                                                          ? 'Grace Pool Active: ${graceLeft}m left of ${graceLimit}m'
-                                                          : 'Be present ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} more days to activate ${graceLimit}m grace minutes',
-                                                      style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        fontSize: 13.5,
-                                                        color:
-                                                            Color(0xFF78350F),
+                                              Text(
+                                                isPoolUnlocked
+                                                    ? _tr(
+                                                        'Grace Pool: ${graceLeft}m left of ${graceLimit}m',
+                                                        'ग्रेस पूल: ${graceLimit}m में से ${graceLeft}m बाक़ी',
+                                                      )
+                                                    : _tr(
+                                                        'Work ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} more days to unlock ${graceLimit}m grace pool',
+                                                        '${graceLimit}m ग्रेस पूल के लिए ${daysRemaining % 1 == 0 ? daysRemaining.toInt() : daysRemaining.toStringAsFixed(1)} दिन और काम करें',
                                                       ),
-                                                    ),
-                                                  ),
-                                                ],
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                  color: Color(0xFF78350F),
+                                                ),
                                               ),
-                                              const SizedBox(height: 8),
+                                              const SizedBox(height: 6),
                                               ClipRRect(
                                                 borderRadius:
                                                     BorderRadius.circular(99),
@@ -417,7 +510,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                               ),
                                               const SizedBox(height: 6),
                                               Text(
-                                                'Progress: ${attendedEquivalent % 1 == 0 ? attendedEquivalent.toInt() : attendedEquivalent.toStringAsFixed(1)} / $minDays days (Half day = 0.5) • Grace Used: ${graceUsed}m (Late ${lateMinsTotal}m + Early ${earlyMinsTotal}m + Break ${breakMinsTotal}m)',
+                                                '${_tr("Grace Used", "उपयोग किए गए ग्रेस मिनट")}: ${graceUsed}m (Late ${lateMinsTotal}m + Early ${earlyMinsTotal}m + Break ${breakMinsTotal}m)',
                                                 style: const TextStyle(
                                                   fontSize: 11.5,
                                                   color: Color(0xFF78350F),
@@ -431,7 +524,7 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                           children: [
                                             Expanded(
                                               child: Text(
-                                                'Net Payable: ${_maskMoney(slip.netPayable)}',
+                                                '${_tr("Net Payable", "कुल देय")}: ${_maskMoney(slip.netPayable)}',
                                                 style: const TextStyle(
                                                   fontSize: 15,
                                                   fontWeight: FontWeight.bold,
@@ -449,9 +542,11 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                                     : Icons.visibility_rounded,
                                                 size: 18,
                                               ),
-                                              label: Text(_revealAmounts
-                                                  ? 'Hide Amounts'
-                                                  : 'Show Amounts'),
+                                              label: Text(
+                                                _revealAmounts
+                                                    ? _tr('Hide', 'छुपाएं')
+                                                    : _tr('Show', 'दिखाएं'),
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -464,8 +559,10 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                           ),
                                           icon: const Icon(
                                               Icons.picture_as_pdf_rounded),
-                                          label: const Text(
-                                              'Download PDF Payslip'),
+                                          label: Text(
+                                            _tr('Download PDF Payslip',
+                                                'PDF पे-स्लिप डाउनलोड करें'),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -474,9 +571,9 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            const Text(
-                              'Daily Attendance Log',
-                              style: TextStyle(
+                            Text(
+                              _tr('Daily Attendance Log', 'रोज़ाना हाज़िरी रिकॉर्ड'),
+                              style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 color: _navy,
@@ -491,9 +588,10 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(color: _surfaceBorder),
                                 ),
-                                child: const Text(
-                                  'No attendance records for this month yet.',
-                                  style: TextStyle(color: Colors.black54),
+                                child: Text(
+                                  _tr('No attendance records for this month yet.',
+                                      'इस महीने अभी कोई हाज़िरी नहीं है।'),
+                                  style: const TextStyle(color: Colors.black54),
                                 ),
                               )
                             else
