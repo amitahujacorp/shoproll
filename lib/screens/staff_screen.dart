@@ -248,6 +248,12 @@ class _StaffScreenState extends State<StaffScreen> {
             }
 
             final allStaff = empSnap.data ?? const <EmployeeModel>[];
+            final nameCounts = <String, int>{};
+            for (final e in allStaff) {
+              final key = e.fullName.trim().toLowerCase();
+              nameCounts[key] = (nameCounts[key] ?? 0) + 1;
+            }
+
             final pendingDevices = allStaff
                 .where((e) =>
                     e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
@@ -292,7 +298,16 @@ class _StaffScreenState extends State<StaffScreen> {
                             itemBuilder: (context, idx) {
                               final emp = filtered[idx];
                               final shift = shiftMap[emp.shiftId];
-                              return _buildEmployeeCard(emp, shift, shifts);
+                              final hasDuplicateName = (nameCounts[
+                                          emp.fullName.trim().toLowerCase()] ??
+                                      0) >
+                                  1;
+                              return _buildEmployeeCard(
+                                emp,
+                                shift,
+                                shifts,
+                                hasDuplicateName: hasDuplicateName,
+                              );
                             },
                           ),
                   ),
@@ -509,8 +524,9 @@ class _StaffScreenState extends State<StaffScreen> {
   Widget _buildEmployeeCard(
     EmployeeModel emp,
     ShiftModel? shift,
-    List<ShiftModel> allShifts,
-  ) {
+    List<ShiftModel> allShifts, {
+    bool hasDuplicateName = false,
+  }) {
     final hasBoundDevice =
         emp.boundDeviceId != null && emp.boundDeviceId!.isNotEmpty;
     final hasPendingDevice =
@@ -575,6 +591,8 @@ class _StaffScreenState extends State<StaffScreen> {
                             ),
                           ),
                           _badge(emp.role.toUpperCase(), roleColor),
+                          if (hasDuplicateName)
+                            _badge('SAME NAME • @${emp.username}', _navy),
                           if (emp.isTestAccount)
                             _badge('TEST', const Color(0xFFB45309)),
                           if (emp.status != 'active')
@@ -800,11 +818,7 @@ class _StaffScreenState extends State<StaffScreen> {
         OutlinedButton.icon(
           onPressed: () {
             onToggleOverride();
-            if (!isCustomGrace) {
-              graceCtrl.text = storeDefault.toString();
-            } else {
-              graceCtrl.text = storeDefault.toString();
-            }
+            graceCtrl.text = storeDefault.toString();
           },
           icon: Icon(
             isCustomGrace ? Icons.sync_rounded : Icons.tune_rounded,
@@ -1035,6 +1049,8 @@ class _StaffScreenState extends State<StaffScreen> {
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(
                       labelText: 'Full Name *',
+                      helperText:
+                          'Exact duplicate Full Names are allowed; each staff uses a unique Login Username.',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -1048,7 +1064,7 @@ class _StaffScreenState extends State<StaffScreen> {
                           autocorrect: false,
                           decoration: const InputDecoration(
                             labelText: 'Login Username *',
-                            hintText: 'e.g. rahul',
+                            hintText: 'e.g. rahul1',
                             border: OutlineInputBorder(),
                           ),
                         ),
