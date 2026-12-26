@@ -28,7 +28,7 @@ class PayrollService {
     return formatMonthKey(next);
   }
 
-  static String _loanRecoveryTxId(String loanId, String monthKey) =>
+  static String loanRecoveryTxId(String loanId, String monthKey) =>
       'loan_rec_${loanId}_$monthKey';
 
   Stream<List<StaffTransactionModel>> streamMonthlyTransactions(
@@ -145,18 +145,62 @@ class PayrollService {
     });
   }
 
+  /// Locks the month payroll AND finalizes every active loan for [monthKey]:
+  /// if no deduction was pressed for that month, recovery stays 0, interest
+  /// accrues on the remaining balance (unless skipped), and the balance carries
+  /// forward to the next month.
   Future<void> lockMonthPayroll({
-    required String storeId,
+    required StoreModel store,
     required String monthKey,
     required List<MonthlyPayslipSummary> slips,
     required String lockedBy,
   }) async {
+    final loansSnap = await _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('advance_loans')
+        .where('status', isEqualTo: 'active')
+        .get();
+
+    for (final loanDoc in loansSnap.docs) {
+      final loan = AdvanceLoanModel.fromDoc(loanDoc);
+      if (loan.issueMonthKey.isNotEmpty &&
+          loan.issueMonthKey.compareTo(monthKey) > 0) {
+        continue;
+      }
+
+      final ledgerDoc = await _db
+          .collection('stores')
+          .doc(store.storeId)
+          .collection('loan_ledger')
+          .doc('${loan.loanId}_$monthKey')
+          .get();
+      final existing =
+          ledgerDoc.exists ? LoanMonthEntry.fromDoc(ledgerDoc) : null;
+
+      await upsertLoanMonthEntry(
+        store: store,
+        loan: loan,
+        monthKey: monthKey,
+        topUpAdded: existing?.topUpAdded ?? 0.0,
+        recoveryDeducted: existing?.recoveryDeducted ?? 0.0,
+        cashRepaid: existing?.cashRepaid ?? 0.0,
+        waiverAmount: existing?.waiverAmount ?? 0.0,
+        annualInterestRate:
+            existing?.interestRateApplied ?? loan.annualInterestRate,
+        skipInterest: existing?.interestSkipped ?? false,
+        remarks: existing?.remarks ?? '',
+        loggedBy: lockedBy,
+        lockEntry: true,
+      );
+    }
+
     final slipMap = <String, dynamic>{for (final s in slips) s.uid: s.toMap()};
     final batch = _db.batch();
 
     final snapRef = _db
         .collection('stores')
-        .doc(storeId)
+        .doc(store.storeId)
         .collection('payroll_snapshots')
         .doc(monthKey);
     batch.set(snapRef, {
@@ -168,7 +212,7 @@ class PayrollService {
 
     final ledgerSnap = await _db
         .collection('stores')
-        .doc(storeId)
+        .doc(store.storeId)
         .collection('loan_ledger')
         .where('monthKey', isEqualTo: monthKey)
         .get();
@@ -243,14 +287,13 @@ class PayrollService {
   }
 
   /// Creates a new revolving loan OR appends a top-up to an existing active loan.
-  /// Every disbursement (initial or top-up) is tracked via [topUpAdded] in the
-  /// month's ledger row so opening balance is never double-counted.
+  /// Never auto-deducts from monthly salary—deductions happen only when Admin
+  /// presses the explicit Deduct from Salary button.
   Future<AdvanceLoanModel> createOrTopUpLoan({
     required StoreModel store,
     required EmployeeModel employee,
     required double amount,
     required double annualInterestRate,
-    required double defaultMonthlyRecovery,
     required String dateKey,
     required String reason,
     required String loggedBy,
@@ -274,9 +317,6 @@ class PayrollService {
       final updatedRate = annualInterestRate >= 0
           ? annualInterestRate.clamp(0.0, 100.0)
           : existingActiveLoan.annualInterestRate;
-      final updatedRecovery = defaultMonthlyRecovery > 0
-          ? defaultMonthlyRecovery
-          : existingActiveLoan.defaultMonthlyRecovery;
 
       targetLoan = AdvanceLoanModel(
         loanId: targetLoanId,
@@ -286,7 +326,7 @@ class PayrollService {
         username: employee.username,
         principalAmount: updatedPrincipal,
         annualInterestRate: updatedRate,
-        defaultMonthlyRecovery: updatedRecovery,
+        defaultMonthlyRecovery: 0.0,
         issueDate: existingActiveLoan.issueDate,
         issueMonthKey: existingActiveLoan.issueMonthKey,
         reason: reason.isNotEmpty ? reason : existingActiveLoan.reason,
@@ -306,7 +346,7 @@ class PayrollService {
         username: employee.username,
         principalAmount: safeAmount,
         annualInterestRate: annualInterestRate.clamp(0.0, 100.0),
-        defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, safeAmount),
+        defaultMonthlyRecovery: 0.0,
         issueDate: dateKey,
         issueMonthKey: monthKey,
         reason: reason,
@@ -342,35 +382,46 @@ class PayrollService {
     return targetLoan;
   }
 
-  /// Updates the loan's default interest rate and monthly recovery for future
-  /// months without altering already-recorded past months.
-  Future<void> updateLoanDefaultTerms({
-    required String storeId,
+  /// Explicit Admin action: deducts [deductAmount] from the employee's salary
+  /// for [monthKey], strictly capped so take-home pay never turns negative and
+  /// recovery never exceeds available loan balance.
+  Future<void> applySalaryLoanDeduction({
+    required StoreModel store,
     required AdvanceLoanModel loan,
-    required double annualInterestRate,
-    required double defaultMonthlyRecovery,
-    required String status,
+    required String monthKey,
+    required double deductAmount,
+    required double maxAllowedFromSalary,
+    required String loggedBy,
   }) async {
-    final updated = AdvanceLoanModel(
-      loanId: loan.loanId,
-      storeId: loan.storeId,
-      uid: loan.uid,
-      employeeName: loan.employeeName,
-      username: loan.username,
-      principalAmount: loan.principalAmount,
-      annualInterestRate: annualInterestRate.clamp(0.0, 100.0),
-      defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, double.infinity),
-      issueDate: loan.issueDate,
-      issueMonthKey: loan.issueMonthKey,
-      reason: loan.reason,
-      status: status,
-    );
-    await _db
+    final safeMax = maxAllowedFromSalary < 0 ? 0.0 : maxAllowedFromSalary;
+    if (deductAmount < 0 || deductAmount > safeMax) {
+      throw StateError(
+        'Deduction Rs. ${deductAmount.toStringAsFixed(0)} exceeds available net salary Rs. ${safeMax.toStringAsFixed(0)}.',
+      );
+    }
+
+    final ledgerRef = _db
         .collection('stores')
-        .doc(storeId)
-        .collection('advance_loans')
-        .doc(loan.loanId)
-        .set(updated.toMap(), SetOptions(merge: true));
+        .doc(store.storeId)
+        .collection('loan_ledger')
+        .doc('${loan.loanId}_$monthKey');
+    final snap = await ledgerRef.get();
+    final existing = snap.exists ? LoanMonthEntry.fromDoc(snap) : null;
+
+    await upsertLoanMonthEntry(
+      store: store,
+      loan: loan,
+      monthKey: monthKey,
+      topUpAdded: existing?.topUpAdded ?? 0.0,
+      recoveryDeducted: deductAmount,
+      cashRepaid: existing?.cashRepaid ?? 0.0,
+      waiverAmount: existing?.waiverAmount ?? 0.0,
+      annualInterestRate:
+          existing?.interestRateApplied ?? loan.annualInterestRate,
+      skipInterest: existing?.interestSkipped ?? false,
+      remarks: existing?.remarks ?? '',
+      loggedBy: loggedBy,
+    );
   }
 
   /// Upserts a single month's loan ledger entry, syncs the deterministic
@@ -388,6 +439,7 @@ class PayrollService {
     required bool skipInterest,
     required String remarks,
     required String loggedBy,
+    bool? lockEntry,
   }) async {
     final ledgerCol = _db
         .collection('stores')
@@ -449,7 +501,7 @@ class PayrollService {
         annualInterestRate: rate,
         skipInterest: skip,
         remarks: note,
-        isLocked: entryLocked,
+        isLocked: (isTarget && lockEntry != null) ? lockEntry : entryLocked,
       );
 
       batch.set(ledgerCol.doc(computed.entryId), computed.toMap());
@@ -537,7 +589,7 @@ class PayrollService {
         .collection('stores')
         .doc(store.storeId)
         .collection('transactions')
-        .doc(_loanRecoveryTxId(loan.loanId, entry.monthKey));
+        .doc(loanRecoveryTxId(loan.loanId, entry.monthKey));
 
     if (entry.recoveryDeducted <= 0) {
       batch.delete(txRef);
@@ -554,8 +606,8 @@ class PayrollService {
       date: '${entry.monthKey}-28',
       monthKey: entry.monthKey,
       remarks: entry.remarks.isNotEmpty
-          ? 'Loan recovery: ${entry.remarks}'
-          : 'Loan recovery (${loan.loanId})',
+          ? 'Loan deduction: ${entry.remarks}'
+          : 'Loan deduction (${loan.loanId})',
       loggedBy: loggedBy,
     );
     batch.set(txRef, tx.toMap());
