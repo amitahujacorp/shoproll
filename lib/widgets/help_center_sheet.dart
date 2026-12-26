@@ -281,21 +281,6 @@ class HelpCenterSheet {
                               ],
                             ),
                           ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              backgroundColor: Colors.white24,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 10),
-                            ),
-                            onPressed: () =>
-                                appLocaleController.toggleLanguage(),
-                            child: Text(
-                              isHindi ? 'English' : 'हिंदी',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
                           IconButton(
                             icon: const Icon(Icons.close_rounded,
                                 color: Colors.white70),
