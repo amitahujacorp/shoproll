@@ -30,6 +30,10 @@ service cloud.firestore {
       return (callerRole() == 'admin' || callerRole() == 'manager') && callerStoreId() == storeId;
     }
 
+    function isLoanRecoveryTxId(txId) {
+      return txId.matches('^loan_rec_.*');
+    }
+
     // Users collection
     match /users/{uid} {
       // Allow login lookup & same-store visibility
@@ -95,13 +99,39 @@ service cloud.firestore {
         allow delete: if isStoreAdmin(storeId);
       }
 
-      // Transactions (Advances / Bonuses / Deductions): Admin & Manager only
+      // Transactions (Advances / Bonuses / Deductions): Admin & Manager only;
+      // loan_rec_* salary deductions are strictly Admin-only
       match /transactions/{txId} {
         allow read: if isSignedIn() && (
           isStoreAdminOrManager(storeId) ||
           resource.data.uid == request.auth.uid
         );
-        allow write: if isStoreAdminOrManager(storeId);
+        allow create, update: if isSignedIn() && (
+          isStoreAdmin(storeId) ||
+          (isStoreAdminOrManager(storeId) && !isLoanRecoveryTxId(txId))
+        );
+        allow delete: if isSignedIn() && (
+          isStoreAdmin(storeId) ||
+          (isStoreAdminOrManager(storeId) && !isLoanRecoveryTxId(txId))
+        );
+      }
+
+      // Loans (Revolving / Top-Up): Admin-only write, owner/staff read
+      match /advance_loans/{loanId} {
+        allow read: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          resource.data.uid == request.auth.uid
+        );
+        allow write: if isStoreAdmin(storeId);
+      }
+
+      // Monthly Loan Ledger: Admin-only write, owner/staff read
+      match /loan_ledger/{entryId} {
+        allow read: if isSignedIn() && (
+          isStoreAdminOrManager(storeId) ||
+          resource.data.uid == request.auth.uid
+        );
+        allow write: if isStoreAdmin(storeId);
       }
 
       // Locked Payroll Snapshots: Admin-only write
