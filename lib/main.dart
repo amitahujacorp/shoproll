@@ -20,6 +20,79 @@ import 'widgets/inactivity_guard.dart';
 
 const String kAppVersion = 'v0.7.0';
 
+class ReleaseLogEntry {
+  final String version;
+  final String date;
+  final String title;
+  final List<String> items;
+  final bool highlight;
+
+  const ReleaseLogEntry({
+    required this.version,
+    required this.date,
+    required this.title,
+    required this.items,
+    this.highlight = false,
+  });
+}
+
+const List<ReleaseLogEntry> kShopRollReleases = [
+  ReleaseLogEntry(
+    version: 'v0.7.0',
+    date: '2026-12-26',
+    title: 'Late In / Early Out Capsules, Bilingual Switch & Help Guide',
+    highlight: true,
+    items: [
+      'Added Late In (count + mins) and Early Out (count + mins) capsules on Payroll and My Payroll',
+      'Added P, H, Off, Ab, Net, Late In, Early Out, and OT definitions in UI guide & Help Center',
+      'Added English / Hindi (हिंदी) toggle across payroll views and Help Center',
+      'Added duplicate Full Name support with @username disambiguation pills',
+      'Restricted employee version dialog to version number only while keeping full log for Admins',
+    ],
+  ),
+  ReleaseLogEntry(
+    version: 'v0.6.5',
+    date: '2026-12-26',
+    title: 'Floor Safeguards, PWA Shell & Security Rules',
+    items: [
+      'Added 1-tap Punch Out confirmation dialog and amber OVERDUE OUT badge past shift end + 30m',
+      'Added 1-tap WhatsApp summary copy button in Payroll Month Record',
+      'Added web/index.html, web/manifest.json, and root firestore.rules',
+    ],
+  ),
+  ReleaseLogEntry(
+    version: 'v0.6.0',
+    date: '2026-12-24',
+    title: 'Modern UI, Grace Countdown & Milestone Bonus',
+    items: [
+      'Applied #0B5E58 → #1E3A5F gradient UI across Payroll, Staff, Today, Settings, Auth & Help',
+      'Added lock-gated grace pool deductions & adjustable min days (half day = 0.5)',
+      'Added cumulative On-Time Milestone bonus (grace minutes or INR/day) & live employee countdown',
+      'Moved Holiday Calendar into a bottom-sheet drawer & restored Auto-OT salary editing',
+    ],
+  ),
+  ReleaseLogEntry(
+    version: 'v0.5.8',
+    date: '2026-12-18',
+    title: 'Unified Monthly Fixed Payroll & Auto-Logout',
+    items: [
+      'Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate',
+      'Added 15-minute inactivity auto-logout for employee accounts',
+      'Added last-used store code prefill on login',
+    ],
+  ),
+  ReleaseLogEntry(
+    version: 'v0.5.7',
+    date: '2026-12-10',
+    title: 'Staff Payroll Privacy & On-Hold Status',
+    items: [
+      'Moved employee payroll to a private My Payroll tab with hide/show toggle',
+      'Open-ended On Hold status for staff with no fixed return date',
+      'Case-insensitive username lookup & extreme-late safeguard',
+    ],
+  ),
+];
+
 class AppLogEntry {
   final DateTime timestamp;
   final String level;
@@ -780,12 +853,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
     );
   }
 
-  Widget _changelogCard({
-    required String version,
-    required String title,
-    required List<String> items,
-    bool highlight = false,
-  }) {
+  Widget _changelogCard(ReleaseLogEntry entry) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -794,7 +862,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
         borderRadius: BorderRadius.circular(14),
         border: Border(
           left: BorderSide(
-            color: highlight ? _teal : _navy,
+            color: entry.highlight ? _teal : _navy,
             width: 4,
           ),
           top: const BorderSide(color: _surfaceBorder),
@@ -810,34 +878,38 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: highlight
+                  color: entry.highlight
                       ? const Color(0xFFE6F4F1)
                       : const Color(0xFFE8EEF5),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
-                  version,
+                  entry.version,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: highlight ? _teal : _navy,
+                    color: entry.highlight ? _teal : _navy,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title,
+                  entry.title,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
+              Text(
+                entry.date,
+                style: const TextStyle(fontSize: 10.5, color: Colors.black45),
+              ),
             ],
           ),
           const SizedBox(height: 6),
-          for (final item in items)
+          for (final item in entry.items)
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(
@@ -857,8 +929,8 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
         builder: (ctx) => AlertDialog(
           title: const Text('ShopRoll App Version'),
           content: const Text(
-            'Current Version: $kAppVersion',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            kAppVersion,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           actions: [
             FilledButton(
@@ -871,6 +943,8 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
       return;
     }
 
+    String query = '';
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -879,98 +953,98 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.78,
-        minChildSize: 0.4,
-        maxChildSize: 0.92,
-        builder: (ctx, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final q = query.trim().toLowerCase();
+          final entries = q.isEmpty
+              ? kShopRollReleases
+              : kShopRollReleases.where((r) {
+                  return r.version.toLowerCase().contains(q) ||
+                      r.title.toLowerCase().contains(q) ||
+                      r.items.any((i) => i.toLowerCase().contains(q));
+                }).toList();
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.82,
+            minChildSize: 0.45,
+            maxChildSize: 0.94,
+            builder: (ctx, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.history_rounded, color: _teal),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'ShopRoll Release Log (Admin)',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: _navy,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.black26,
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
+                  Row(
+                    children: [
+                      const Icon(Icons.history_rounded, color: _teal),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Release Log (${kShopRollReleases.length} versions)',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: _navy,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    onChanged: (v) => setSheetState(() => query = v),
+                    decoration: InputDecoration(
+                      hintText: 'Filter version or feature...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      isDense: true,
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: _surfaceBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: _surfaceBorder),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: entries.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching release notes.',
+                              style: TextStyle(color: Colors.black54),
+                            ),
+                          )
+                        : ListView(
+                            controller: scrollCtrl,
+                            children: [
+                              for (final entry in entries) _changelogCard(entry),
+                            ],
+                          ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: ListView(
-                  controller: scrollCtrl,
-                  children: [
-                    _changelogCard(
-                      version: kAppVersion,
-                      title: 'Late In / Early Out Capsules, Bilingual Switch & Help Guide',
-                      highlight: true,
-                      items: const [
-                        'Added Late In (count + mins) and Early Out (count + mins) capsules on both Admin Payroll and Employee My Payroll screens',
-                        'Added P, H, Off, Ab, Net, Late In, Early Out, and OT definitions in UI guide & Help Center',
-                        'Added simple English / Hindi (हिंदी) communication toggle across Payroll, My Payroll & Help',
-                        'Added duplicate Full Name support with @username disambiguation pills on Staff & Payroll',
-                        'Restricted employee version dialog to version number only while keeping full changelog for Admins',
-                      ],
-                    ),
-                    _changelogCard(
-                      version: 'v0.6.5',
-                      title: 'Floor Safeguards, PWA Shell & Security Rules',
-                      items: const [
-                        'Added 1-tap Punch Out confirmation dialog and amber OVERDUE OUT badge past shift end + 30m',
-                        'Added 1-tap WhatsApp summary copy button in Payroll Month Record',
-                        'Added web/index.html, web/manifest.json, and root firestore.rules',
-                      ],
-                    ),
-                    _changelogCard(
-                      version: 'v0.6.0',
-                      title: 'Modern UI, Grace Countdown & Milestone Bonus',
-                      items: const [
-                        'Applied #0B5E58 → #1E3A5F gradient UI across Payroll, Staff, Today, Settings, Auth & Help',
-                        'Added lock-gated grace pool deductions & adjustable min days (half day = 0.5)',
-                        'Added cumulative On-Time Milestone bonus (grace minutes or INR/day) & live employee countdown',
-                        'Moved Holiday Calendar into a bottom-sheet drawer & restored Auto-OT salary editing',
-                      ],
-                    ),
-                    _changelogCard(
-                      version: 'v0.5.8',
-                      title: 'Unified Monthly Fixed Payroll & Auto-Logout',
-                      items: const [
-                        'Unified monthly fixed payroll with shift-owned thresholds and admin-approved OT gate',
-                        'Added 15-minute inactivity auto-logout for employee accounts',
-                        'Added last-used store code prefill on login',
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1415,7 +1489,11 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
           if (isAdminOrMgr)
             PayrollScreen(currentUser: widget.employee, store: store)
           else
-            MyPayrollScreen(employee: widget.employee, store: store),
+            MyPayrollScreen(
+              employee: widget.employee,
+              store: store,
+              appVersion: kAppVersion,
+            ),
           if (isAdminOrMgr)
             StaffScreen(currentUser: widget.employee, store: store),
           if (isAdminOrMgr)
