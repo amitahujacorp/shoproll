@@ -38,6 +38,8 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
 
   String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
+  bool get _canViewPayslip => widget.store.showStaffPayslip;
+
   void _changeMonth(int delta) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
     final now = DateTime.now();
@@ -45,7 +47,10 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
         (next.year == now.year && next.month > now.month)) {
       return;
     }
-    setState(() => _selectedMonth = next);
+    setState(() {
+      _selectedMonth = next;
+      _revealAmounts = false;
+    });
   }
 
   String _maskMoney(double value) {
@@ -256,7 +261,9 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                           builder: (context, txSnap) {
                             final myTx =
                                 (txSnap.data ?? const <StaffTransactionModel>[])
-                                    .where((t) => t.uid == widget.employee.uid)
+                                    .where((t) =>
+                                        t.uid == widget.employee.uid &&
+                                        !t.txId.startsWith('loan_rec_'))
                                     .toList();
 
                             final slip = lockedMap[widget.employee.uid] ??
@@ -522,53 +529,77 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
                                               ),
                                             ),
                                             const SizedBox(height: 12),
-                                            Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    '${_tr("Net Payable", "कुल देय")}: ${_maskMoney(slip.netPayable)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 15,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: _navy,
+                                            if (_canViewPayslip) ...[
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      '${_tr("Net Payable", "कुल देय")}: ${_maskMoney(slip.netPayable)}',
+                                                      style: const TextStyle(
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: _navy,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                TextButton.icon(
-                                                  onPressed: () => setState(
-                                                      () => _revealAmounts =
-                                                          !_revealAmounts),
-                                                  icon: Icon(
-                                                    _revealAmounts
-                                                        ? Icons
-                                                            .visibility_off_rounded
-                                                        : Icons
-                                                            .visibility_rounded,
-                                                    size: 18,
+                                                  TextButton.icon(
+                                                    onPressed: () => setState(
+                                                        () => _revealAmounts =
+                                                            !_revealAmounts),
+                                                    icon: Icon(
+                                                      _revealAmounts
+                                                          ? Icons
+                                                              .visibility_off_rounded
+                                                          : Icons
+                                                              .visibility_rounded,
+                                                      size: 18,
+                                                    ),
+                                                    label: Text(
+                                                      _revealAmounts
+                                                          ? _tr('Hide', 'छुपाएं')
+                                                          : _tr('Show', 'दिखाएं'),
+                                                    ),
                                                   ),
-                                                  label: Text(
-                                                    _revealAmounts
-                                                        ? _tr('Hide', 'छुपाएं')
-                                                        : _tr('Show', 'दिखाएं'),
+                                                ],
+                                              ),
+                                              OutlinedButton.icon(
+                                                onPressed: () => _payrollService
+                                                    .printOrDownloadPayslipPdf(
+                                                  store: widget.store,
+                                                  slip: slip,
+                                                  empTransactions: myTx,
+                                                ),
+                                                icon: const Icon(Icons
+                                                    .picture_as_pdf_rounded),
+                                                label: Text(
+                                                  _tr('Download PDF Payslip',
+                                                      'PDF पे-स्लिप डाउनलोड करें'),
+                                                ),
+                                              ),
+                                            ] else
+                                              Container(
+                                                padding: const EdgeInsets.all(12),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFF1F5F9),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                    color:
+                                                        const Color(0xFFCBD5E1),
                                                   ),
                                                 ),
-                                              ],
-                                            ),
-                                            OutlinedButton.icon(
-                                              onPressed: () => _payrollService
-                                                  .printOrDownloadPayslipPdf(
-                                                store: widget.store,
-                                                slip: slip,
-                                                empTransactions: myTx,
+                                                child: Text(
+                                                  _tr(
+                                                    'Payslip visibility is currently turned off in store settings.',
+                                                    'स्टोर सेटिंग्स में वेतन पर्ची देखना फिलहाल बंद है।',
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: _navy,
+                                                  ),
+                                                ),
                                               ),
-                                              icon: const Icon(Icons
-                                                  .picture_as_pdf_rounded),
-                                              label: Text(
-                                                _tr('Download PDF Payslip',
-                                                    'PDF पे-स्लिप डाउनलोड करें'),
-                                              ),
-                                            ),
                                           ],
                                         ),
                                       ),
