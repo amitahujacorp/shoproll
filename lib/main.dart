@@ -138,7 +138,7 @@ class ShopRollApp extends StatelessWidget {
             Locale('en'),
             Locale('hi'),
           ],
-          localizationsDelegates: const [
+          localizationsDelegates: <LocalizationsDelegate<dynamic>>[
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
