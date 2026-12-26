@@ -194,10 +194,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                   builder: (context, loanSnap) {
                                     final loans = loanSnap.data ??
                                         const <AdvanceLoanModel>[];
-                                    final activeLoanByUid =
+                                    final loanByUid =
                                         <String, AdvanceLoanModel>{
                                       for (final l in loans)
-                                        if (l.status != 'closed') l.uid: l,
+                                        if (!loanByUidContainsOpenOrNewer(
+                                            l, monthKey))
+                                          l.uid: l,
                                     };
 
                                     final slips = <MonthlyPayslipSummary>[];
@@ -283,7 +285,6 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                         _payrollService,
                                                     monthKey: monthKey,
                                                     employees: employees,
-                                                    storeLoans: loans,
                                                     onToast: _toast,
                                                   ),
                                                   icon: const Icon(
@@ -756,8 +757,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                         isMonthLocked:
                                                             isMonthLocked,
                                                         activeLoan:
-                                                            activeLoanByUid[
-                                                                emp.uid],
+                                                            loanByUid[emp.uid],
                                                         empAttendance: empAtt,
                                                         empTransactions: empTx,
                                                         onAddEntry: () =>
@@ -771,7 +771,6 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                               _payrollService,
                                                           monthKey: monthKey,
                                                           employees: [emp],
-                                                          storeLoans: loans,
                                                           preselected: emp,
                                                           onToast: _toast,
                                                         ),
@@ -1109,5 +1108,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
         );
       },
     );
+  }
+
+  bool loanByUidContainsOpenOrNewer(AdvanceLoanModel l, String monthKey) {
+    if (l.issueMonthKey.isNotEmpty && l.issueMonthKey.compareTo(monthKey) > 0) {
+      return true;
+    }
+    return false;
   }
 }
