@@ -242,8 +242,9 @@ class PayrollService {
         .delete();
   }
 
-  /// Creates a new revolving loan OR appends a top-up to an existing active loan
-  /// for the employee without touching monthly salary transactions.
+  /// Creates a new revolving loan OR appends a top-up to an existing active loan.
+  /// Every disbursement (initial or top-up) is tracked via [topUpAdded] in the
+  /// month's ledger row so opening balance is never double-counted.
   Future<AdvanceLoanModel> createOrTopUpLoan({
     required StoreModel store,
     required EmployeeModel employee,
@@ -255,6 +256,7 @@ class PayrollService {
     required String loggedBy,
     AdvanceLoanModel? existingActiveLoan,
   }) async {
+    final safeAmount = amount < 0 ? 0.0 : amount;
     final monthKey = dateKey.length >= 7
         ? dateKey.substring(0, 7)
         : formatMonthKey(DateTime.now());
@@ -268,9 +270,10 @@ class PayrollService {
 
     if (existingActiveLoan != null && existingActiveLoan.status != 'closed') {
       loanRef = loansCol.doc(existingActiveLoan.loanId);
-      final updatedPrincipal = existingActiveLoan.principalAmount + amount;
-      final updatedRate =
-          annualInterestRate >= 0 ? annualInterestRate : existingActiveLoan.annualInterestRate;
+      final updatedPrincipal = existingActiveLoan.principalAmount + safeAmount;
+      final updatedRate = annualInterestRate >= 0
+          ? annualInterestRate.clamp(0.0, 100.0)
+          : existingActiveLoan.annualInterestRate;
       final updatedRecovery = defaultMonthlyRecovery > 0
           ? defaultMonthlyRecovery
           : existingActiveLoan.defaultMonthlyRecovery;
@@ -298,9 +301,9 @@ class PayrollService {
         uid: employee.uid,
         employeeName: employee.fullName,
         username: employee.username,
-        principalAmount: amount,
+        principalAmount: safeAmount,
         annualInterestRate: annualInterestRate.clamp(0.0, 100.0),
-        defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, amount),
+        defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, safeAmount),
         issueDate: dateKey,
         issueMonthKey: monthKey,
         reason: reason,
@@ -322,7 +325,7 @@ class PayrollService {
       store: store,
       loan: targetLoan,
       monthKey: monthKey,
-      topUpAdded: (existingEntry?.topUpAdded ?? 0.0) + amount,
+      topUpAdded: (existingEntry?.topUpAdded ?? 0.0) + safeAmount,
       recoveryDeducted: existingEntry?.recoveryDeducted ?? 0.0,
       cashRepaid: existingEntry?.cashRepaid ?? 0.0,
       waiverAmount: existingEntry?.waiverAmount ?? 0.0,
@@ -336,6 +339,8 @@ class PayrollService {
     return targetLoan;
   }
 
+  /// Updates the loan's default interest rate and monthly recovery for future
+  /// months without altering already-recorded past months.
   Future<void> updateLoanDefaultTerms({
     required String storeId,
     required AdvanceLoanModel loan,
@@ -388,11 +393,9 @@ class PayrollService {
 
     final snap = await ledgerCol.where('loanId', isEqualTo: loan.loanId).get();
     final entriesByMonth = <String, LoanMonthEntry>{
-      for (final d in snap.docs) LoanMonthEntry.fromDoc(d).monthKey: LoanMonthEntry.fromDoc(d),
+      for (final d in snap.docs)
+        LoanMonthEntry.fromDoc(d).monthKey: LoanMonthEntry.fromDoc(d),
     };
-
-    final priorEntry = entriesByMonth[monthKey];
-    final isLocked = priorEntry?.isLocked ?? false;
 
     final months = <String>{
       ...entriesByMonth.keys,
@@ -401,30 +404,27 @@ class PayrollService {
     }.toList()
       ..sort();
 
-    double runningOpening =
-        (entriesByMonth.isEmpty && loan.issueMonthKey == monthKey)
-            ? loan.principalAmount
-            : 0.0;
+    double runningOpening = 0.0;
+    double cumulativeTopUps = 0.0;
+    double lastClosing = 0.0;
 
     final batch = _db.batch();
-    LoanMonthEntry? targetComputed;
 
     for (final m in months) {
       final existing = entriesByMonth[m];
       final entryLocked = existing?.isLocked ?? false;
 
       if (entryLocked && m != monthKey) {
-        runningOpening = existing!.closingBalance;
+        cumulativeTopUps += existing!.topUpAdded;
+        runningOpening = existing.closingBalance;
+        lastClosing = existing.closingBalance;
         continue;
       }
 
       final isTarget = m == monthKey;
-      final topUp = isTarget
-          ? topUpAdded
-          : (existing?.topUpAdded ?? 0.0);
-      final recovery = isTarget
-          ? recoveryDeducted
-          : (existing?.recoveryDeducted ?? 0.0);
+      final topUp = isTarget ? topUpAdded : (existing?.topUpAdded ?? 0.0);
+      final recovery =
+          isTarget ? recoveryDeducted : (existing?.recoveryDeducted ?? 0.0);
       final cash = isTarget ? cashRepaid : (existing?.cashRepaid ?? 0.0);
       final waiver = isTarget ? waiverAmount : (existing?.waiverAmount ?? 0.0);
       final rate = isTarget
@@ -433,16 +433,12 @@ class PayrollService {
       final skip = isTarget ? skipInterest : (existing?.interestSkipped ?? false);
       final note = isTarget ? remarks : (existing?.remarks ?? '');
 
-      final openingForMonth = (m == loan.issueMonthKey && existing == null && topUp == 0.0)
-          ? loan.principalAmount
-          : runningOpening;
-
       final computed = LoanMonthEntry.compute(
         loanId: loan.loanId,
         storeId: store.storeId,
         uid: loan.uid,
         monthKey: m,
-        openingBalance: openingForMonth,
+        openingBalance: runningOpening,
         topUpAdded: topUp,
         recoveryDeducted: recovery,
         cashRepaid: cash,
@@ -450,7 +446,7 @@ class PayrollService {
         annualInterestRate: rate,
         skipInterest: skip,
         remarks: note,
-        isLocked: entryLocked || (isTarget && isLocked),
+        isLocked: entryLocked,
       );
 
       batch.set(ledgerCol.doc(computed.entryId), computed.toMap());
@@ -462,14 +458,14 @@ class PayrollService {
         loggedBy: loggedBy,
       );
 
+      cumulativeTopUps += computed.topUpAdded;
       runningOpening = computed.closingBalance;
-      if (isTarget) targetComputed = computed;
+      lastClosing = computed.closingBalance;
     }
 
-    final finalStatus =
-        (targetComputed != null && targetComputed.closingBalance <= 0)
-            ? 'closed'
-            : (loan.status == 'closed' ? 'active' : loan.status);
+    final finalStatus = lastClosing <= 0
+        ? 'closed'
+        : (loan.status == 'closed' ? 'active' : loan.status);
 
     batch.set(
       _db
@@ -478,7 +474,7 @@ class PayrollService {
           .collection('advance_loans')
           .doc(loan.loanId),
       {
-        'annualInterestRate': annualInterestRate.clamp(0.0, 100.0),
+        if (cumulativeTopUps > 0) 'principalAmount': cumulativeTopUps,
         'status': finalStatus,
       },
       SetOptions(merge: true),
@@ -487,30 +483,42 @@ class PayrollService {
     await batch.commit();
   }
 
-  /// Waives the remaining balance (or a specific waiver amount) and closes the
-  /// loan for the given month without creating a salary deduction.
+  /// Applies a final waiver / settlement discount in [monthKey] while
+  /// preserving any top-ups or salary deductions already recorded in [monthKey].
   Future<void> closeLoanWithWaiver({
     required StoreModel store,
     required AdvanceLoanModel loan,
     required String monthKey,
-    required double currentRemainingBalance,
     required double waiverAmount,
-    required double cashRepaid,
+    required double additionalCashRepaid,
     required String remarks,
     required String loggedBy,
   }) async {
-    final safeWaiver = waiverAmount.clamp(0.0, currentRemainingBalance);
+    final ledgerRef = _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('loan_ledger')
+        .doc('${loan.loanId}_$monthKey');
+    final snap = await ledgerRef.get();
+    final existing = snap.exists ? LoanMonthEntry.fromDoc(snap) : null;
+
     await upsertLoanMonthEntry(
       store: store,
       loan: loan,
       monthKey: monthKey,
-      topUpAdded: 0.0,
-      recoveryDeducted: 0.0,
-      cashRepaid: cashRepaid,
-      waiverAmount: safeWaiver,
+      topUpAdded: existing?.topUpAdded ?? 0.0,
+      recoveryDeducted: existing?.recoveryDeducted ?? 0.0,
+      cashRepaid: (existing?.cashRepaid ?? 0.0) +
+          (additionalCashRepaid < 0 ? 0.0 : additionalCashRepaid),
+      waiverAmount: (existing?.waiverAmount ?? 0.0) +
+          (waiverAmount < 0 ? 0.0 : waiverAmount),
       annualInterestRate: 0.0,
       skipInterest: true,
-      remarks: remarks.isNotEmpty ? remarks : 'Final settlement waiver',
+      remarks: remarks.isNotEmpty
+          ? remarks
+          : (existing?.remarks.isNotEmpty == true
+              ? existing!.remarks
+              : 'Final settlement waiver'),
       loggedBy: loggedBy,
     );
   }
@@ -1218,12 +1226,10 @@ class PayrollService {
     final sorted = [...ledger]..sort((a, b) => a.monthKey.compareTo(b.monthKey));
     final closingBalance =
         sorted.isNotEmpty ? sorted.last.closingBalance : loan.principalAmount;
-    final totalTopUps =
-        sorted.fold<double>(0, (s, e) => s + e.topUpAdded);
+    final totalTopUps = sorted.fold<double>(0, (s, e) => s + e.topUpAdded);
     final totalRecovered =
         sorted.fold<double>(0, (s, e) => s + e.recoveryDeducted + e.cashRepaid);
-    final totalWaived =
-        sorted.fold<double>(0, (s, e) => s + e.waiverAmount);
+    final totalWaived = sorted.fold<double>(0, (s, e) => s + e.waiverAmount);
     final totalInterest =
         sorted.fold<double>(0, (s, e) => s + e.interestCharged);
 
@@ -1279,7 +1285,8 @@ class PayrollService {
                 fontSize: 8.5,
                 color: PdfColors.white,
               ),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+              headerDecoration:
+                  const pw.BoxDecoration(color: PdfColors.blueGrey800),
               cellStyle: const pw.TextStyle(fontSize: 8.5),
               headers: const [
                 'Month',
