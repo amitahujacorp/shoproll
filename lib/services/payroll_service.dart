@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../models/advance_loan_model.dart';
 import '../models/attendance_model.dart';
 import '../models/employee_model.dart';
 import '../models/payroll_models.dart';
@@ -26,6 +27,9 @@ class PayrollService {
     final next = DateTime(fromDate.year, fromDate.month + 1, 1);
     return formatMonthKey(next);
   }
+
+  static String _loanRecoveryTxId(String loanId, String monthKey) =>
+      'loan_rec_${loanId}_$monthKey';
 
   Stream<List<StaffTransactionModel>> streamMonthlyTransactions(
     String storeId,
@@ -111,6 +115,36 @@ class PayrollService {
     });
   }
 
+  Stream<List<AdvanceLoanModel>> streamStoreLoans(String storeId) {
+    return _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('advance_loans')
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+      final list = snap.docs.map(AdvanceLoanModel.fromDoc).toList();
+      list.sort((a, b) => b.issueDate.compareTo(a.issueDate));
+      return list;
+    });
+  }
+
+  Stream<List<LoanMonthEntry>> streamLoanLedger(
+    String storeId,
+    String loanId,
+  ) {
+    return _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('loan_ledger')
+        .where('loanId', isEqualTo: loanId)
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+      final list = snap.docs.map(LoanMonthEntry.fromDoc).toList();
+      list.sort((a, b) => a.monthKey.compareTo(b.monthKey));
+      return list;
+    });
+  }
+
   Future<void> lockMonthPayroll({
     required String storeId,
     required String monthKey,
@@ -118,26 +152,54 @@ class PayrollService {
     required String lockedBy,
   }) async {
     final slipMap = <String, dynamic>{for (final s in slips) s.uid: s.toMap()};
-    await _db
+    final batch = _db.batch();
+
+    final snapRef = _db
         .collection('stores')
         .doc(storeId)
         .collection('payroll_snapshots')
-        .doc(monthKey)
-        .set({
+        .doc(monthKey);
+    batch.set(snapRef, {
       'monthKey': monthKey,
       'lockedBy': lockedBy,
       'lockedAt': FieldValue.serverTimestamp(),
       'slips': slipMap,
     });
+
+    final ledgerSnap = await _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('loan_ledger')
+        .where('monthKey', isEqualTo: monthKey)
+        .get();
+    for (final doc in ledgerSnap.docs) {
+      batch.set(doc.reference, {'isLocked': true}, SetOptions(merge: true));
+    }
+
+    await batch.commit();
   }
 
   Future<void> unlockMonthPayroll(String storeId, String monthKey) async {
-    await _db
+    final batch = _db.batch();
+    batch.delete(
+      _db
+          .collection('stores')
+          .doc(storeId)
+          .collection('payroll_snapshots')
+          .doc(monthKey),
+    );
+
+    final ledgerSnap = await _db
         .collection('stores')
         .doc(storeId)
-        .collection('payroll_snapshots')
-        .doc(monthKey)
-        .delete();
+        .collection('loan_ledger')
+        .where('monthKey', isEqualTo: monthKey)
+        .get();
+    for (final doc in ledgerSnap.docs) {
+      batch.set(doc.reference, {'isLocked': false}, SetOptions(merge: true));
+    }
+
+    await batch.commit();
   }
 
   Future<void> addTransaction({
@@ -178,6 +240,314 @@ class PayrollService {
         .collection('transactions')
         .doc(txId)
         .delete();
+  }
+
+  /// Creates a new revolving loan OR appends a top-up to an existing active loan
+  /// for the employee without touching monthly salary transactions.
+  Future<AdvanceLoanModel> createOrTopUpLoan({
+    required StoreModel store,
+    required EmployeeModel employee,
+    required double amount,
+    required double annualInterestRate,
+    required double defaultMonthlyRecovery,
+    required String dateKey,
+    required String reason,
+    required String loggedBy,
+    AdvanceLoanModel? existingActiveLoan,
+  }) async {
+    final monthKey = dateKey.length >= 7
+        ? dateKey.substring(0, 7)
+        : formatMonthKey(DateTime.now());
+    final loansCol = _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('advance_loans');
+
+    final AdvanceLoanModel targetLoan;
+    final DocumentReference> loanRef;
+
+    if (existingActiveLoan != null && existingActiveLoan.status != 'closed') {
+      loanRef = loansCol.doc(existingActiveLoan.loanId);
+      final updatedPrincipal = existingActiveLoan.principalAmount + amount;
+      final updatedRate =
+          annualInterestRate >= 0 ? annualInterestRate : existingActiveLoan.annualInterestRate;
+      final updatedRecovery = defaultMonthlyRecovery > 0
+          ? defaultMonthlyRecovery
+          : existingActiveLoan.defaultMonthlyRecovery;
+
+      targetLoan = AdvanceLoanModel(
+        loanId: existingActiveLoan.loanId,
+        storeId: store.storeId,
+        uid: employee.uid,
+        employeeName: employee.fullName,
+        username: employee.username,
+        principalAmount: updatedPrincipal,
+        annualInterestRate: updatedRate,
+        defaultMonthlyRecovery: updatedRecovery,
+        issueDate: existingActiveLoan.issueDate,
+        issueMonthKey: existingActiveLoan.issueMonthKey,
+        reason: reason.isNotEmpty ? reason : existingActiveLoan.reason,
+        status: 'active',
+      );
+      await loanRef.set(targetLoan.toMap(), SetOptions(merge: true));
+    } else {
+      loanRef = loansCol.doc();
+      targetLoan = AdvanceLoanModel(
+        loanId: loanRef.id,
+        storeId: store.storeId,
+        uid: employee.uid,
+        employeeName: employee.fullName,
+        username: employee.username,
+        principalAmount: amount,
+        annualInterestRate: annualInterestRate.clamp(0.0, 100.0),
+        defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, amount),
+        issueDate: dateKey,
+        issueMonthKey: monthKey,
+        reason: reason,
+        status: 'active',
+      );
+      await loanRef.set(targetLoan.toMap());
+    }
+
+    final ledgerRef = _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('loan_ledger')
+        .doc('${targetLoan.loanId}_$monthKey');
+    final existingSnap = await ledgerRef.get();
+    final existingEntry =
+        existingSnap.exists ? LoanMonthEntry.fromDoc(existingSnap) : null;
+
+    await upsertLoanMonthEntry(
+      store: store,
+      loan: targetLoan,
+      monthKey: monthKey,
+      topUpAdded: (existingEntry?.topUpAdded ?? 0.0) + amount,
+      recoveryDeducted: existingEntry?.recoveryDeducted ?? 0.0,
+      cashRepaid: existingEntry?.cashRepaid ?? 0.0,
+      waiverAmount: existingEntry?.waiverAmount ?? 0.0,
+      annualInterestRate:
+          existingEntry?.interestRateApplied ?? targetLoan.annualInterestRate,
+      skipInterest: existingEntry?.interestSkipped ?? false,
+      remarks: reason.isNotEmpty ? reason : (existingEntry?.remarks ?? ''),
+      loggedBy: loggedBy,
+    );
+
+    return targetLoan;
+  }
+
+  Future<void> updateLoanDefaultTerms({
+    required String storeId,
+    required AdvanceLoanModel loan,
+    required double annualInterestRate,
+    required double defaultMonthlyRecovery,
+    required String status,
+  }) async {
+    final updated = AdvanceLoanModel(
+      loanId: loan.loanId,
+      storeId: loan.storeId,
+      uid: loan.uid,
+      employeeName: loan.employeeName,
+      username: loan.username,
+      principalAmount: loan.principalAmount,
+      annualInterestRate: annualInterestRate.clamp(0.0, 100.0),
+      defaultMonthlyRecovery: defaultMonthlyRecovery.clamp(0.0, double.infinity),
+      issueDate: loan.issueDate,
+      issueMonthKey: loan.issueMonthKey,
+      reason: loan.reason,
+      status: status,
+    );
+    await _db
+        .collection('stores')
+        .doc(storeId)
+        .collection('advance_loans')
+        .doc(loan.loanId)
+        .set(updated.toMap(), SetOptions(merge: true));
+  }
+
+  /// Upserts a single month's loan ledger entry, syncs the deterministic
+  /// salary deduction transaction (never double-counting), and replays
+  /// subsequent unlocked months chronologically.
+  Future<void> upsertLoanMonthEntry({
+    required StoreModel store,
+    required AdvanceLoanModel loan,
+    required String monthKey,
+    required double topUpAdded,
+    required double recoveryDeducted,
+    required double cashRepaid,
+    required double waiverAmount,
+    required double annualInterestRate,
+    required bool skipInterest,
+    required String remarks,
+    required String loggedBy,
+  }) async {
+    final ledgerCol = _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('loan_ledger');
+
+    final snap = await ledgerCol.where('loanId', isEqualTo: loan.loanId).get();
+    final entriesByMonth = <String, LoanMonthEntry>{
+      for (final d in snap.docs) LoanMonthEntry.fromDoc(d).monthKey: LoanMonthEntry.fromDoc(d),
+    };
+
+    final priorEntry = entriesByMonth[monthKey];
+    final isLocked = priorEntry?.isLocked ?? false;
+
+    final months = <String>{
+      ...entriesByMonth.keys,
+      if (loan.issueMonthKey.isNotEmpty) loan.issueMonthKey,
+      monthKey,
+    }.toList()
+      ..sort();
+
+    double runningOpening =
+        (entriesByMonth.isEmpty && loan.issueMonthKey == monthKey)
+            ? loan.principalAmount
+            : 0.0;
+
+    final batch = _db.batch();
+    LoanMonthEntry? targetComputed;
+
+    for (final m in months) {
+      final existing = entriesByMonth[m];
+      final entryLocked = existing?.isLocked ?? false;
+
+      if (entryLocked && m != monthKey) {
+        runningOpening = existing!.closingBalance;
+        continue;
+      }
+
+      final isTarget = m == monthKey;
+      final topUp = isTarget
+          ? topUpAdded
+          : (existing?.topUpAdded ?? 0.0);
+      final recovery = isTarget
+          ? recoveryDeducted
+          : (existing?.recoveryDeducted ?? 0.0);
+      final cash = isTarget ? cashRepaid : (existing?.cashRepaid ?? 0.0);
+      final waiver = isTarget ? waiverAmount : (existing?.waiverAmount ?? 0.0);
+      final rate = isTarget
+          ? annualInterestRate
+          : (existing?.interestRateApplied ?? loan.annualInterestRate);
+      final skip = isTarget ? skipInterest : (existing?.interestSkipped ?? false);
+      final note = isTarget ? remarks : (existing?.remarks ?? '');
+
+      final openingForMonth = (m == loan.issueMonthKey && existing == null && topUp == 0.0)
+          ? loan.principalAmount
+          : runningOpening;
+
+      final computed = LoanMonthEntry.compute(
+        loanId: loan.loanId,
+        storeId: store.storeId,
+        uid: loan.uid,
+        monthKey: m,
+        openingBalance: openingForMonth,
+        topUpAdded: topUp,
+        recoveryDeducted: recovery,
+        cashRepaid: cash,
+        waiverAmount: waiver,
+        annualInterestRate: rate,
+        skipInterest: skip,
+        remarks: note,
+        isLocked: entryLocked || (isTarget && isLocked),
+      );
+
+      batch.set(ledgerCol.doc(computed.entryId), computed.toMap());
+      _syncLoanRecoveryTx(
+        batch: batch,
+        store: store,
+        loan: loan,
+        entry: computed,
+        loggedBy: loggedBy,
+      );
+
+      runningOpening = computed.closingBalance;
+      if (isTarget) targetComputed = computed;
+    }
+
+    final finalStatus =
+        (targetComputed != null && targetComputed.closingBalance <= 0)
+            ? 'closed'
+            : (loan.status == 'closed' ? 'active' : loan.status);
+
+    batch.set(
+      _db
+          .collection('stores')
+          .doc(store.storeId)
+          .collection('advance_loans')
+          .doc(loan.loanId),
+      {
+        'annualInterestRate': annualInterestRate.clamp(0.0, 100.0),
+        'status': finalStatus,
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Waives the remaining balance (or a specific waiver amount) and closes the
+  /// loan for the given month without creating a salary deduction.
+  Future<void> closeLoanWithWaiver({
+    required StoreModel store,
+    required AdvanceLoanModel loan,
+    required String monthKey,
+    required double currentRemainingBalance,
+    required double waiverAmount,
+    required double cashRepaid,
+    required String remarks,
+    required String loggedBy,
+  }) async {
+    final safeWaiver = waiverAmount.clamp(0.0, currentRemainingBalance);
+    await upsertLoanMonthEntry(
+      store: store,
+      loan: loan,
+      monthKey: monthKey,
+      topUpAdded: 0.0,
+      recoveryDeducted: 0.0,
+      cashRepaid: cashRepaid,
+      waiverAmount: safeWaiver,
+      annualInterestRate: 0.0,
+      skipInterest: true,
+      remarks: remarks.isNotEmpty ? remarks : 'Final settlement waiver',
+      loggedBy: loggedBy,
+    );
+  }
+
+  void _syncLoanRecoveryTx({
+    required WriteBatch batch,
+    required StoreModel store,
+    required AdvanceLoanModel loan,
+    required LoanMonthEntry entry,
+    required String loggedBy,
+  }) {
+    final txRef = _db
+        .collection('stores')
+        .doc(store.storeId)
+        .collection('transactions')
+        .doc(_loanRecoveryTxId(loan.loanId, entry.monthKey));
+
+    if (entry.recoveryDeducted <= 0) {
+      batch.delete(txRef);
+      return;
+    }
+
+    final tx = StaffTransactionModel(
+      txId: txRef.id,
+      storeId: store.storeId,
+      uid: loan.uid,
+      employeeName: loan.employeeName,
+      type: 'deduction',
+      amount: entry.recoveryDeducted,
+      date: '${entry.monthKey}-28',
+      monthKey: entry.monthKey,
+      remarks: entry.remarks.isNotEmpty
+          ? 'Loan recovery: ${entry.remarks}'
+          : 'Loan recovery (${loan.loanId})',
+      loggedBy: loggedBy,
+    );
+    batch.set(txRef, tx.toMap());
   }
 
   DateTime _parseDate(String dateKey, DateTime fallback) {
@@ -493,7 +863,6 @@ class PayrollService {
     final payableDays =
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
-    // Live milestone check: unlocked once on-time days reach streak target.
     final milestoneUnlocked = store.punctualityRewardEnabled &&
         store.punctualityRewardMode != 'none' &&
         onTimeDays >= store.punctualityStreakDays.clamp(1, 31);
@@ -825,6 +1194,11 @@ class PayrollService {
                 ['Net Payable', slip.netPayable.toStringAsFixed(0)],
               ],
             ),
+            pw.SizedBox(height: 10),
+            pw.Text(
+              'Note: Multi-month loan balances and interest waivers are tracked separately in the Loan Statement PDF.',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
           ],
         ),
       ),
@@ -832,6 +1206,116 @@ class PayrollService {
 
     await Printing.layoutPdf(
       name: 'Payslip_${slip.employeeName}_${slip.monthKey}.pdf',
+      onLayout: (PdfPageFormat format) async => doc.save(),
+    );
+  }
+
+  Future<void> printOrDownloadLoanStatementPdf({
+    required StoreModel store,
+    required AdvanceLoanModel loan,
+    required List<LoanMonthEntry> ledger,
+  }) async {
+    final sorted = [...ledger]..sort((a, b) => a.monthKey.compareTo(b.monthKey));
+    final closingBalance =
+        sorted.isNotEmpty ? sorted.last.closingBalance : loan.principalAmount;
+    final totalTopUps =
+        sorted.fold<double>(0, (s, e) => s + e.topUpAdded);
+    final totalRecovered =
+        sorted.fold<double>(0, (s, e) => s + e.recoveryDeducted + e.cashRepaid);
+    final totalWaived =
+        sorted.fold<double>(0, (s, e) => s + e.waiverAmount);
+    final totalInterest =
+        sorted.fold<double>(0, (s, e) => s + e.interestCharged);
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(22),
+        build: (pw.Context ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Container(
+              padding: const pw.EdgeInsets.all(12),
+              decoration: pw.BoxDecoration(
+                color: PdfColors.blueGrey900,
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    '${store.storeName.toUpperCase()} — STAFF LOAN / ADVANCE STATEMENT',
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 13,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.Text(
+                    'Status: ${loan.status.toUpperCase()}',
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 11,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 10),
+            pw.Text(
+              'Employee: ${loan.employeeName} (@${loan.username}) • Default Rate: ${loan.annualInterestRate.toStringAsFixed(1)}% p.a. • Cumulative Principal: Rs. ${loan.principalAmount.toStringAsFixed(0)}',
+              style: const pw.TextStyle(fontSize: 9.5),
+            ),
+            pw.Text(
+              'Top-Ups: Rs. ${totalTopUps.toStringAsFixed(0)} • Recovered (Salary+Cash): Rs. ${totalRecovered.toStringAsFixed(0)} • Waived: Rs. ${totalWaived.toStringAsFixed(0)} • Interest: Rs. ${totalInterest.toStringAsFixed(0)} • Balance Due: Rs. ${closingBalance.toStringAsFixed(0)}',
+              style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 10),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(
+                fontWeight: pw.FontWeight.bold,
+                fontSize: 8.5,
+                color: PdfColors.white,
+              ),
+              headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
+              cellStyle: const pw.TextStyle(fontSize: 8.5),
+              headers: const [
+                'Month',
+                'Opening',
+                'Top-Up',
+                'Salary Ded',
+                'Cash Paid',
+                'Waiver',
+                'Rate / Int',
+                'Closing',
+                'Status',
+              ],
+              data: [
+                for (final e in sorted)
+                  [
+                    e.monthKey,
+                    e.openingBalance.toStringAsFixed(0),
+                    e.topUpAdded.toStringAsFixed(0),
+                    e.recoveryDeducted.toStringAsFixed(0),
+                    e.cashRepaid.toStringAsFixed(0),
+                    e.waiverAmount.toStringAsFixed(0),
+                    e.interestSkipped
+                        ? 'Waived (0)'
+                        : '${e.interestRateApplied.toStringAsFixed(1)}% (${e.interestCharged.toStringAsFixed(0)})',
+                    'Rs. ${e.closingBalance.toStringAsFixed(0)}',
+                    e.isLocked ? 'Locked' : 'Open',
+                  ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await Printing.layoutPdf(
+      name: 'Loan_Statement_${loan.username}_${loan.loanId}.pdf',
       onLayout: (PdfPageFormat format) async => doc.save(),
     );
   }
