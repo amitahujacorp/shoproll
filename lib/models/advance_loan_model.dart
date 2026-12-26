@@ -29,8 +29,8 @@ class AdvanceLoanModel {
     this.status = 'active',
   });
 
-  factory AdvanceLoanModel.fromDoc(DocumentSnapshot> doc) {
-    final d = doc.data() ?? const <String, dynamic>{};
+  factory AdvanceLoanModel.fromDoc(DocumentSnapshot doc) {
+    final d = (doc.data() as Map<String, dynamic>?) ?? const <String, dynamic>{};
     return AdvanceLoanModel(
       loanId: doc.id,
       storeId: (d['storeId'] ?? '') as String,
@@ -165,8 +165,8 @@ class LoanMonthEntry {
     );
   }
 
-  factory LoanMonthEntry.fromDoc(DocumentSnapshot> doc) {
-    final d = doc.data() ?? const <String, dynamic>{};
+  factory LoanMonthEntry.fromDoc(DocumentSnapshot doc) {
+    final d = (doc.data() as Map<String, dynamic>?) ?? const <String, dynamic>{};
     return LoanMonthEntry(
       entryId: doc.id,
       loanId: (d['loanId'] ?? '') as String,
