@@ -12,6 +12,46 @@ class PayrollTransactionDialog {
 
   static String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
+  static void _showModeHelp(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          _tr('Salary Entry vs. Loan / Top-Up', 'वेतन एंट्री बनाम लोन / टॉप-अप'),
+          style: const TextStyle(fontSize: 16),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _tr(
+                '• Salary Entry: Affects only this month\'s payslip (same-month advance, bonus, deduction, or adjustment).',
+                '• वेतन एंट्री: केवल इसी माह की पर्ची पर असर (एडवांस, बोनस, कटौती या समायोजन)।',
+              ),
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _tr(
+                '• Loan / Top-Up: Creates or adds to a multi-month loan balance. Principal is NOT deducted from this month\'s salary; only the monthly EMI set in Loan Ledger is.',
+                '• लोन / टॉप-अप: कई महीनों का खाता। मूलधन इस माह के वेतन से नहीं कटता; केवल लोन लेज़र की EMI कटती है।',
+              ),
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _teal),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(_tr('Got it', 'ठीक है')),
+          ),
+        ],
+      ),
+    );
+  }
+
   static void show({
     required BuildContext context,
     required StoreModel store,
@@ -27,7 +67,7 @@ class PayrollTransactionDialog {
     if (employees.isEmpty) return;
 
     EmployeeModel selectedEmp = preselected ?? employees.first;
-    bool isLoanMode = suggestedRoundOff == null;
+    bool isLoanMode = false;
     String txType = suggestedRoundOff != null ? 'adjustment' : 'advance';
 
     AdvanceLoanModel? activeLoanFor(String uid) {
@@ -81,6 +121,11 @@ class PayrollTransactionDialog {
                   ),
                 ),
                 IconButton(
+                  tooltip: _tr('How these modes differ', 'अंतर समझें'),
+                  icon: const Icon(Icons.help_outline_rounded, size: 20),
+                  onPressed: () => _showModeHelp(ctx),
+                ),
+                IconButton(
                   icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
@@ -94,17 +139,23 @@ class PayrollTransactionDialog {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SegmentedButton<bool>(
+                      style: SegmentedButton.styleFrom(
+                        selectedBackgroundColor: _teal,
+                        selectedForegroundColor: Colors.white,
+                        foregroundColor: const Color(0xFF1E3A5F),
+                        side: const BorderSide(color: Color(0xFFBFD3CE)),
+                      ),
                       segments: [
-                        ButtonSegment<bool>(
-                          value: true,
-                          label: Text(_tr('Loan / Top-Up', 'लोन')),
-                          icon: const Icon(Icons.account_balance_wallet_outlined,
-                              size: 16),
-                        ),
                         ButtonSegment<bool>(
                           value: false,
                           label: Text(_tr('Salary Entry', 'वेतन एंट्री')),
                           icon: const Icon(Icons.receipt_long_outlined,
+                              size: 16),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          label: Text(_tr('Loan / Top-Up', 'लोन')),
+                          icon: const Icon(Icons.account_balance_wallet_outlined,
                               size: 16),
                         ),
                       ],
@@ -151,6 +202,10 @@ class PayrollTransactionDialog {
                         value: txType,
                         decoration: InputDecoration(
                           labelText: _tr('Entry Type', 'प्रविष्टि प्रकार'),
+                          helperText: _tr(
+                            'Applied directly to $monthKey net payout.',
+                            'सीधे $monthKey के वेतन में जुड़ेगा/घटेगा।',
+                          ),
                           border: const OutlineInputBorder(),
                         ),
                         items: [
@@ -213,6 +268,15 @@ class PayrollTransactionDialog {
                         labelText: isLoanMode && activeLoan != null
                             ? _tr('Top-Up Amount (₹)', 'टॉप-अप राशि (₹)')
                             : _tr('Amount (₹)', 'राशि (₹)'),
+                        helperText: isLoanMode
+                            ? _tr(
+                                'Disbursed to staff; recovered via monthly EMI.',
+                                'स्टाफ़ को दी गई राशि; मासिक EMI से वसूली।',
+                              )
+                            : _tr(
+                                'Use negative for adjustment reductions.',
+                                'घटाने के लिए ऋण ( - ) लिखें।',
+                              ),
                         border: const OutlineInputBorder(),
                       ),
                     ),
