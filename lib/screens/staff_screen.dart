@@ -62,6 +62,7 @@ class _StaffScreenState extends State<StaffScreen> {
 
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -78,7 +79,8 @@ class _StaffScreenState extends State<StaffScreen> {
             ),
             if (emp.photoBase64 != null && emp.photoBase64!.isNotEmpty)
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Colors.red),
                 title: Text(_tr('Remove Photo', 'फ़ोटो हटाएं'),
                     style: const TextStyle(color: Colors.red)),
                 onTap: () async {
@@ -111,7 +113,8 @@ class _StaffScreenState extends State<StaffScreen> {
 
       final bytes = await picked.readAsBytes();
       if (bytes.length > 250000) {
-        _toast('Image too large after compression. Try a smaller photo.', isError: true);
+        _toast('Image too large after compression. Try a smaller photo.',
+            isError: true);
         return;
       }
 
@@ -138,14 +141,16 @@ class _StaffScreenState extends State<StaffScreen> {
       child: Stack(
         children: [
           CircleAvatar(
-            radius: 24,
+            radius: 22,
             backgroundColor: roleColor.withValues(alpha: 0.14),
             backgroundImage: avatar,
             child: avatar == null
                 ? Text(
-                    emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'S',
+                    emp.fullName.isNotEmpty
+                        ? emp.fullName[0].toUpperCase()
+                        : 'S',
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: roleColor,
                     ),
@@ -163,7 +168,8 @@ class _StaffScreenState extends State<StaffScreen> {
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
-                child: const Icon(Icons.camera_alt_rounded, size: 10, color: Colors.white),
+                child: const Icon(Icons.camera_alt_rounded,
+                    size: 9, color: Colors.white),
               ),
             ),
         ],
@@ -206,6 +212,7 @@ class _StaffScreenState extends State<StaffScreen> {
   }) async {
     final ok = await showDialog<bool>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: Text(body),
@@ -256,9 +263,11 @@ class _StaffScreenState extends State<StaffScreen> {
 
                 final pendingDevices = allStaff
                     .where((e) =>
-                        e.pendingDeviceId != null && e.pendingDeviceId!.isNotEmpty)
+                        e.pendingDeviceId != null &&
+                        e.pendingDeviceId!.isNotEmpty)
                     .toList();
-                final activeCount = allStaff.where((e) => e.status == 'active').length;
+                final activeCount =
+                    allStaff.where((e) => e.status == 'active').length;
                 final filtered = _applyFilters(allStaff);
 
                 return Scaffold(
@@ -281,7 +290,8 @@ class _StaffScreenState extends State<StaffScreen> {
                       : null,
                   body: Column(
                     children: [
-                      _buildHeader(allStaff.length, activeCount, pendingDevices.length),
+                      _buildHeader(
+                          allStaff.length, activeCount, pendingDevices.length),
                       if (pendingDevices.isNotEmpty && _canManageStaff)
                         _buildPendingDevicesBanner(pendingDevices),
                       Expanded(
@@ -289,17 +299,24 @@ class _StaffScreenState extends State<StaffScreen> {
                             ? Center(
                                 child: Text(
                                   allStaff.isEmpty
-                                      ? _tr('No staff members yet.', 'अभी कोई स्टाफ़ नहीं है।')
-                                      : _tr('No staff match your filter.', 'फ़िल्टर से कोई स्टाफ़ नहीं मिला।'),
+                                      ? _tr('No staff members yet.',
+                                          'अभी कोई स्टाफ़ नहीं है।')
+                                      : _tr('No staff match your filter.',
+                                          'फ़िल्टर से कोई स्टाफ़ नहीं मिला।'),
                                   style: const TextStyle(color: Colors.black54),
                                 ),
                               )
                             : ListView.builder(
-                                padding: const EdgeInsets.fromLTRB(12, 8, 12, 104),
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 4, 12, 120),
                                 itemCount: filtered.length,
                                 itemBuilder: (context, idx) {
                                   final emp = filtered[idx];
-                                  final dup = (nameCounts[emp.fullName.trim().toLowerCase()] ?? 0) > 1;
+                                  final dup = (nameCounts[emp.fullName
+                                              .trim()
+                                              .toLowerCase()] ??
+                                          0) >
+                                      1;
                                   return _buildEmployeeCard(
                                     emp: emp,
                                     shift: shiftMap[emp.shiftId],
@@ -322,30 +339,30 @@ class _StaffScreenState extends State<StaffScreen> {
 
   Widget _buildHeader(int total, int active, int pending) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _surfaceBorder),
         boxShadow: [
           BoxShadow(
-            color: _teal.withValues(alpha: 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: _teal.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 colors: [_teal, _navy],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
             ),
             child: Row(
               children: [
@@ -357,20 +374,22 @@ class _StaffScreenState extends State<StaffScreen> {
                         _tr('Team & Shift Roster', 'टीम और शिफ़्ट सूची'),
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 17,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        _tr('Monthly Fixed Salary • Device Binding',
+                        _tr('Fixed Salary • Device Binding',
                             'मासिक वेतन • फ़ोन बाइंडिंग'),
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 11),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(99),
@@ -379,7 +398,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     '$active / $total ${_tr("Active", "सक्रिय")}',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 11.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -388,17 +407,18 @@ class _StaffScreenState extends State<StaffScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: Column(
               children: [
                 TextField(
-                  onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                  onChanged: (val) =>
+                      setState(() => _searchQuery = val.trim()),
                   decoration: InputDecoration(
                     hintText: _tr(
-                      'Search $total team members by name, username, or phone...',
+                      'Search name, @username, or phone...',
                       'नाम, यूज़रनेम या फ़ोन से खोजें...',
                     ),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
                     isDense: true,
                     filled: true,
                     fillColor: const Color(0xFFF6FAF9),
@@ -410,25 +430,30 @@ class _StaffScreenState extends State<StaffScreen> {
                       borderRadius: BorderRadius.circular(12),
                       borderSide: const BorderSide(color: _surfaceBorder),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _chip('${_tr("All", "सभी")} ($total)', 'all'),
-                    _chip(
-                      pending > 0
-                          ? '${_tr("Pending Phone", "फ़ोन बाक़ी")} ($pending)'
-                          : _tr('Pending Phone', 'फ़ोन बाक़ी'),
-                      'pending_device',
-                    ),
-                    _chip(_tr('Active', 'सक्रिय'), 'active'),
-                    _chip(_tr('Admin & Managers', 'एडमिन व मैनेजर'), 'managers'),
-                    _chip(_tr('On Hold / Relieved', 'होल्ड / मुक्त'), 'inactive'),
-                  ],
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _chip('${_tr("All", "सभी")} ($total)', 'all'),
+                      const SizedBox(width: 6),
+                      _chip(
+                        pending > 0
+                            ? '${_tr("Pending", "बाक़ी")} ($pending)'
+                            : _tr('Pending', 'बाक़ी'),
+                        'pending_device',
+                      ),
+                      const SizedBox(width: 6),
+                      _chip(_tr('Active', 'सक्रिय'), 'active'),
+                      const SizedBox(width: 6),
+                      _chip(_tr('Admin & Mgr', 'एडमिन/मैनेजर'), 'managers'),
+                      const SizedBox(width: 6),
+                      _chip(_tr('On Hold', 'होल्ड'), 'inactive'),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -441,37 +466,42 @@ class _StaffScreenState extends State<StaffScreen> {
   Widget _chip(String label, String value) {
     final selected = _filterChip == value;
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
       selected: selected,
       selectedColor: const Color(0xFFD6ECE8),
       onSelected: (_) => setState(() => _filterChip = value),
       visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
   Widget _buildPendingDevicesBanner(List<EmployeeModel> pending) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.orange.shade50,
         border: Border.all(color: Colors.orange.shade300),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.phonelink_ring_rounded, color: Colors.orange.shade800, size: 20),
-              const SizedBox(width: 8),
+              Icon(Icons.phonelink_ring_rounded,
+                  color: Colors.orange.shade800, size: 18),
+              const SizedBox(width: 6),
               Text(
                 '${pending.length} ${_tr("Phone(s) Waiting for Approval", "फ़ोन मंज़ूरी के लिए बाक़ी")}',
-                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade900),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Colors.orange.shade900),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           for (final emp in pending)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -480,7 +510,7 @@ class _StaffScreenState extends State<StaffScreen> {
                   Expanded(
                     child: Text(
                       '${emp.fullName} (@${emp.username}) — ${emp.pendingDeviceLabel ?? "New Phone"}',
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: 12.5),
                     ),
                   ),
                   TextButton(
@@ -516,8 +546,10 @@ class _StaffScreenState extends State<StaffScreen> {
     required List<ShiftModel> shifts,
     required bool hasDuplicateName,
   }) {
-    final hasBound = emp.boundDeviceId != null && emp.boundDeviceId!.isNotEmpty;
-    final hasPending = emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
+    final hasBound =
+        emp.boundDeviceId != null && emp.boundDeviceId!.isNotEmpty;
+    final hasPending =
+        emp.pendingDeviceId != null && emp.pendingDeviceId!.isNotEmpty;
 
     Color roleColor = _teal;
     if (emp.role == 'admin') roleColor = _navy;
@@ -543,10 +575,10 @@ class _StaffScreenState extends State<StaffScreen> {
         : widget.store.defaultMonthlyGraceMinutes;
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(15),
         border: Border(
           left: BorderSide(color: accentColor, width: 4),
           top: const BorderSide(color: _surfaceBorder),
@@ -555,14 +587,14 @@ class _StaffScreenState extends State<StaffScreen> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 _buildAvatar(emp, roleColor),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -574,19 +606,23 @@ class _StaffScreenState extends State<StaffScreen> {
                         children: [
                           Text(
                             emp.fullName,
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.bold),
                           ),
                           _badge(emp.role.toUpperCase(), roleColor),
-                          if (hasDuplicateName) _badge('SAME NAME • @${emp.username}', _navy),
-                          if (emp.isTestAccount) _badge('TEST', const Color(0xFFB45309)),
+                          if (hasDuplicateName)
+                            _badge('SAME NAME • @${emp.username}', _navy),
+                          if (emp.isTestAccount)
+                            _badge('TEST', const Color(0xFFB45309)),
                           if (emp.status != 'active')
                             _badge(statusLabel, const Color(0xFFB91C1C)),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2),
                       Text(
                         '${_tr("Username", "यूज़रनेम")}: @${emp.username} • ${emp.mobileNumber.isEmpty ? _tr("No phone #", "फ़ोन नहीं") : emp.mobileNumber}',
-                        style: const TextStyle(fontSize: 12, color: Colors.black87),
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black87),
                       ),
                     ],
                   ),
@@ -630,20 +666,24 @@ class _StaffScreenState extends State<StaffScreen> {
                         case 'unbind':
                           _confirmAction(
                             title: 'Unbind Staff Phone?',
-                            body: 'This will unlink ${emp.fullName}\'s current phone.',
+                            body:
+                                'This will unlink ${emp.fullName}\'s current phone.',
                             confirmLabel: 'Unbind Phone',
                             confirmColor: _teal,
-                            onConfirm: () => _storeService.unbindDevice(emp.uid),
+                            onConfirm: () =>
+                                _storeService.unbindDevice(emp.uid),
                             doneMsg: 'Phone unbound for ${emp.fullName}',
                           );
                           break;
                         case 'delete_test':
                           _confirmAction(
                             title: 'Delete Test User ${emp.fullName}?',
-                            body: 'This permanently deletes this test profile and its test data.',
+                            body:
+                                'This permanently deletes this test profile and its test data.',
                             confirmLabel: 'Delete Test User',
                             confirmColor: Colors.red.shade700,
-                            onConfirm: () => _storeService.deleteTestEmployee(emp),
+                            onConfirm: () =>
+                                _storeService.deleteTestEmployee(emp),
                             doneMsg: 'Deleted test user ${emp.fullName}',
                           );
                           break;
@@ -656,7 +696,8 @@ class _StaffScreenState extends State<StaffScreen> {
                       ),
                       PopupMenuItem(
                         value: 'edit',
-                        child: Text(_tr('Edit Profile, Shift & Status', 'प्रोफ़ाइल व शिफ़्ट बदलें')),
+                        child: Text(_tr('Edit Profile, Shift & Status',
+                            'प्रोफ़ाइल व शिफ़्ट बदलें')),
                       ),
                       if (_isAdmin)
                         PopupMenuItem(
@@ -666,7 +707,8 @@ class _StaffScreenState extends State<StaffScreen> {
                       if (_isAdmin)
                         PopupMenuItem(
                           value: 'revision',
-                          child: Text(_tr('Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
+                          child: Text(_tr(
+                              'Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
                         ),
                       if (hasBound)
                         PopupMenuItem(
@@ -685,12 +727,13 @@ class _StaffScreenState extends State<StaffScreen> {
                   ),
               ],
             ),
-            const Divider(height: 18),
+            const Divider(height: 14),
             Wrap(
               spacing: 12,
               runSpacing: 6,
               children: [
-                _infoPill(Icons.schedule_rounded, shift?.name ?? 'Regular Shift'),
+                _infoPill(
+                    Icons.schedule_rounded, shift?.name ?? 'Regular Shift'),
                 if (emp.joinDate.isNotEmpty)
                   _infoPill(
                     Icons.event_available_rounded,
@@ -731,7 +774,9 @@ class _StaffScreenState extends State<StaffScreen> {
                               : _tr('Not Bound Yet', 'फ़ोन जुड़ा नहीं'))),
                   color: hasBound || emp.role == 'admin'
                       ? const Color(0xFF15803D)
-                      : (hasPending ? const Color(0xFFB45309) : Colors.black54),
+                      : (hasPending
+                          ? const Color(0xFFB45309)
+                          : Colors.black54),
                 ),
               ],
             ),
@@ -750,7 +795,8 @@ class _StaffScreenState extends State<StaffScreen> {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
+        style:
+            TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
       ),
     );
   }
