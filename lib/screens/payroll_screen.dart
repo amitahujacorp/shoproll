@@ -11,6 +11,7 @@ import '../services/store_service.dart';
 import '../widgets/capsule_guide_sheet.dart';
 import '../widgets/payroll_month_record_sheet.dart';
 import '../widgets/payroll_transaction_dialog.dart';
+import 'my_payroll_screen.dart';
 
 class PayrollScreen extends StatefulWidget {
   final EmployeeModel currentUser;
@@ -41,7 +42,12 @@ class _PayrollScreenState extends State<PayrollScreen> {
   String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
   bool get _isAdmin => widget.currentUser.role == 'admin';
-  bool get _canLogTx => _isAdmin || widget.store.allowManagerTransactions;
+  bool get _canViewOthersPayroll =>
+      _isAdmin || widget.store.allowManagerOthersPayroll;
+  bool get _canLogTx =>
+      _isAdmin ||
+      (widget.store.allowManagerTransactions &&
+          widget.store.allowManagerOthersPayroll);
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -125,6 +131,13 @@ class _PayrollScreenState extends State<PayrollScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_canViewOthersPayroll) {
+      return MyPayrollScreen(
+        employee: widget.currentUser,
+        store: widget.store,
+      );
+    }
+
     final monthKey = PayrollService.formatMonthKey(_selectedMonth);
     final now = DateTime.now();
     final isCurrentMonth =
@@ -138,6 +151,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
           builder: (context, empSnap) {
             final employees = (empSnap.data ?? const <EmployeeModel>[])
                 .where((e) => _includeTestAccounts || !e.isTestAccount)
+                .where((e) => _isAdmin || e.role != 'admin')
                 .toList();
 
             final nameCounts = <String, int>{};
@@ -189,8 +203,11 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                     const <StaffTransactionModel>[];
 
                                 return StreamBuilder<List<AdvanceLoanModel>>(
-                                  stream: _payrollService
-                                      .streamStoreLoans(widget.store.storeId),
+                                  stream: _isAdmin
+                                      ? _payrollService.streamStoreLoans(
+                                          widget.store.storeId)
+                                      : const Stream.empty(),
+                                  initialData: const <AdvanceLoanModel>[],
                                   builder: (context, loanSnap) {
                                     final loans = loanSnap.data ??
                                         const <AdvanceLoanModel>[];
@@ -199,18 +216,20 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                           b.issueDate.compareTo(a.issueDate));
                                     final loanByUid =
                                         <String, AdvanceLoanModel>{};
-                                    for (final l in sortedLoans) {
-                                      if (l.issueMonthKey.isNotEmpty &&
-                                          l.issueMonthKey.compareTo(monthKey) >
-                                              0) {
-                                        continue;
-                                      }
-                                      final existing = loanByUid[l.uid];
-                                      if (existing == null) {
-                                        loanByUid[l.uid] = l;
-                                      } else if (existing.status == 'closed' &&
-                                          l.status != 'closed') {
-                                        loanByUid[l.uid] = l;
+                                    if (_isAdmin) {
+                                      for (final l in sortedLoans) {
+                                        if (l.issueMonthKey.isNotEmpty &&
+                                            l.issueMonthKey.compareTo(monthKey) >
+                                                0) {
+                                          continue;
+                                        }
+                                        final existing = loanByUid[l.uid];
+                                        if (existing == null) {
+                                          loanByUid[l.uid] = l;
+                                        } else if (existing.status == 'closed' &&
+                                            l.status != 'closed') {
+                                          loanByUid[l.uid] = l;
+                                        }
                                       }
                                     }
 
@@ -768,8 +787,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                                         monthKey: monthKey,
                                                         isMonthLocked:
                                                             isMonthLocked,
-                                                        activeLoan:
-                                                            loanByUid[emp.uid],
+                                                        activeLoan: _isAdmin
+                                                            ? loanByUid[emp.uid]
+                                                            : null,
                                                         empAttendance: empAtt,
                                                         empTransactions: empTx,
                                                         onAddEntry: () =>
