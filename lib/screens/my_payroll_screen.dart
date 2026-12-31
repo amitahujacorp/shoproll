@@ -38,7 +38,10 @@ class _MyPayrollScreenState extends State<MyPayrollScreen> {
 
   String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
-  bool get _canViewPayslip => widget.store.showEarningsToEmployees;
+  bool get _canViewPayslip =>
+      widget.employee.role == 'manager' ||
+      widget.employee.role == 'admin' ||
+      widget.store.showEarningsToEmployees;
 
   void _changeMonth(int delta) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
