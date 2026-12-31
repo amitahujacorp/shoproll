@@ -51,6 +51,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
   late bool _allowMgrEdits;
   late bool _requireOtApproval;
   late bool _showEarningsToEmployees;
+  late bool _allowManagerOthersPayroll;
 
   bool _capturingGps = false;
   bool _saving = false;
@@ -90,6 +91,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
     _allowMgrEdits = s.allowManagerPunchEdits;
     _requireOtApproval = s.requireOvertimeApproval;
     _showEarningsToEmployees = s.showEarningsToEmployees;
+    _allowManagerOthersPayroll = s.allowManagerOthersPayroll;
   }
 
   @override
@@ -198,6 +200,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
         allowManagerPunchEdits: _allowMgrEdits,
         requireOvertimeApproval: _requireOtApproval,
         showEarningsToEmployees: _showEarningsToEmployees,
+        allowManagerOthersPayroll: _allowManagerOthersPayroll,
       );
 
       await _storeService.updateStoreSettings(updated);
@@ -361,6 +364,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
+                          isExpanded: true,
                           value: _divisorMode,
                           decoration: InputDecoration(
                             labelText: _tr('Salary Divisor Formula',
@@ -395,6 +399,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<int>(
+                          isExpanded: true,
                           value: _defaultWeeklyOff,
                           decoration: InputDecoration(
                             labelText: _tr('Default Weekly Off',
@@ -466,6 +471,7 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                   if (_punctualityEnabled) ...[
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _punctualityMode,
                       decoration: const InputDecoration(
                         labelText: 'Milestone Reward Type',
@@ -531,13 +537,27 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     (
                       title: _tr('Show Earnings Watch to Employees',
                           'कर्मचारियों को वेतन सारांश दिखाएं'),
+                      subtitle: null,
                       value: _showEarningsToEmployees,
                       onChanged: (bool v) =>
                           setState(() => _showEarningsToEmployees = v),
                     ),
                     (
+                      title: _tr(
+                          'Allow Managers to View Other Staff Payroll',
+                          'मैनेजर को अन्य स्टाफ़ का पेरोल देखने दें'),
+                      subtitle: _tr(
+                        'When off, managers only see their own payslip',
+                        'बंद होने पर मैनेजर केवल अपना वेतन देख सकते हैं',
+                      ),
+                      value: _allowManagerOthersPayroll,
+                      onChanged: (bool v) =>
+                          setState(() => _allowManagerOthersPayroll = v),
+                    ),
+                    (
                       title: _tr('Require Approval for Overtime',
                           'ओवरटाइम के लिए मंज़ूरी ज़रूरी'),
+                      subtitle: null,
                       value: _requireOtApproval,
                       onChanged: (bool v) =>
                           setState(() => _requireOtApproval = v),
@@ -545,12 +565,14 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                     (
                       title: _tr('Allow Managers to Log Advances & Bonuses',
                           'मैनेजर को एडवांस/बोनस दर्ज करने दें'),
+                      subtitle: null,
                       value: _allowMgrTx,
                       onChanged: (bool v) => setState(() => _allowMgrTx = v),
                     ),
                     (
                       title: _tr('Allow Managers to Edit Staff Punches',
                           'मैनेजर को हाज़िरी बदलने दें'),
+                      subtitle: null,
                       value: _allowMgrEdits,
                       onChanged: (bool v) => setState(() => _allowMgrEdits = v),
                     ),
@@ -559,6 +581,10 @@ class _StoreSettingsScreenState extends State<StoreSettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       activeTrackColor: _teal,
                       title: Text(item.title),
+                      subtitle: item.subtitle != null
+                          ? Text(item.subtitle!,
+                              style: const TextStyle(fontSize: 12))
+                          : null,
                       value: item.value,
                       onChanged: widget.isAdmin ? item.onChanged : null,
                     ),
