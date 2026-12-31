@@ -39,7 +39,7 @@ class _StaffScreenState extends State<StaffScreen> {
   String _tr(String en, String hi) => appLocaleController.tr(en, hi);
 
   bool get _isAdmin => widget.currentUser.role == 'admin';
-  bool get _canManageStaff =>
+  bool get _canAddStaff =>
       widget.currentUser.role == 'admin' || widget.currentUser.role == 'manager';
 
   void _toast(String msg, {bool isError = false}) {
@@ -58,7 +58,7 @@ class _StaffScreenState extends State<StaffScreen> {
       AttendanceService.formatDateKeyWithDay(key).replaceFirst(',', ', ');
 
   Future<void> _captureOrPickPhoto(EmployeeModel emp) async {
-    if (!_canManageStaff && emp.uid != widget.currentUser.uid) return;
+    if (!_isAdmin) return;
 
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
@@ -135,45 +135,49 @@ class _StaffScreenState extends State<StaffScreen> {
       }
     }
 
+    final avatarWidget = Stack(
+      children: [
+        CircleAvatar(
+          radius: 22,
+          backgroundColor: roleColor.withValues(alpha: 0.14),
+          backgroundImage: avatar,
+          child: avatar == null
+              ? Text(
+                  emp.fullName.isNotEmpty
+                      ? emp.fullName[0].toUpperCase()
+                      : 'S',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: roleColor,
+                  ),
+                )
+              : null,
+        ),
+        if (_isAdmin)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: _teal,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: const Icon(Icons.camera_alt_rounded,
+                  size: 9, color: Colors.white),
+            ),
+          ),
+      ],
+    );
+
+    if (!_isAdmin) return avatarWidget;
+
     return InkWell(
       onTap: () => _captureOrPickPhoto(emp),
       borderRadius: BorderRadius.circular(28),
-      child: Stack(
-        children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: roleColor.withValues(alpha: 0.14),
-            backgroundImage: avatar,
-            child: avatar == null
-                ? Text(
-                    emp.fullName.isNotEmpty
-                        ? emp.fullName[0].toUpperCase()
-                        : 'S',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: roleColor,
-                    ),
-                  )
-                : null,
-          ),
-          if (_canManageStaff || emp.uid == widget.currentUser.uid)
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: _teal,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: const Icon(Icons.camera_alt_rounded,
-                    size: 9, color: Colors.white),
-              ),
-            ),
-        ],
-      ),
+      child: avatarWidget,
     );
   }
 
@@ -272,7 +276,7 @@ class _StaffScreenState extends State<StaffScreen> {
 
                 return Scaffold(
                   backgroundColor: Colors.transparent,
-                  floatingActionButton: _canManageStaff
+                  floatingActionButton: _canAddStaff
                       ? FloatingActionButton.extended(
                           backgroundColor: _teal,
                           foregroundColor: Colors.white,
@@ -292,7 +296,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     children: [
                       _buildHeader(
                           allStaff.length, activeCount, pendingDevices.length),
-                      if (pendingDevices.isNotEmpty && _canManageStaff)
+                      if (pendingDevices.isNotEmpty && _isAdmin)
                         _buildPendingDevicesBanner(pendingDevices),
                       Expanded(
                         child: filtered.isEmpty
@@ -627,7 +631,7 @@ class _StaffScreenState extends State<StaffScreen> {
                     ],
                   ),
                 ),
-                if (_canManageStaff)
+                if (_isAdmin)
                   PopupMenuButton<String>(
                     onSelected: (action) {
                       switch (action) {
@@ -699,23 +703,21 @@ class _StaffScreenState extends State<StaffScreen> {
                         child: Text(_tr('Edit Profile, Shift & Status',
                             'प्रोफ़ाइल व शिफ़्ट बदलें')),
                       ),
-                      if (_isAdmin)
-                        PopupMenuItem(
-                          value: 'reset_pin',
-                          child: Text(_tr('Reset Login PIN', 'PIN रीसेट करें')),
-                        ),
-                      if (_isAdmin)
-                        PopupMenuItem(
-                          value: 'revision',
-                          child: Text(_tr(
-                              'Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
-                        ),
+                      PopupMenuItem(
+                        value: 'reset_pin',
+                        child: Text(_tr('Reset Login PIN', 'PIN रीसेट करें')),
+                      ),
+                      PopupMenuItem(
+                        value: 'revision',
+                        child: Text(_tr(
+                            'Add Salary Increment', 'वेतन वृद्धि जोड़ें')),
+                      ),
                       if (hasBound)
                         PopupMenuItem(
                           value: 'unbind',
                           child: Text(_tr('Unbind Phone', 'फ़ोन हटाएं')),
                         ),
-                      if (_isAdmin && emp.isTestAccount && emp.role != 'admin')
+                      if (emp.isTestAccount && emp.role != 'admin')
                         PopupMenuItem(
                           value: 'delete_test',
                           child: Text(
