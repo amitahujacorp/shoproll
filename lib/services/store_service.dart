@@ -155,6 +155,13 @@ class StoreService {
     }
   }
 
+  Future<void> resetStoreTestData(String storeId) {
+    return resetStoreDataForGoLive(
+      storeId: storeId,
+      deleteTestUsers: true,
+    );
+  }
+
   dynamic _sanitizeForJson(dynamic value) {
     if (value is Timestamp) {
       return value.toDate().toIso8601String();
@@ -232,6 +239,26 @@ class StoreService {
       'otHourlyRate': revision.otHourlyRate,
       'salaryHistory': updatedHistory.map((e) => e.toMap()).toList(),
     });
+  }
+
+  Future<void> upsertShift(String storeId, ShiftModel shift) async {
+    final shiftId = shift.shiftId.trim().isNotEmpty
+        ? shift.shiftId.trim()
+        : _db.collection('stores').doc(storeId).collection('shifts').doc().id;
+
+    final normalized = ShiftModel(
+      shiftId: shiftId,
+      name: shift.name,
+      startHour: shift.startHour,
+      startMinute: shift.startMinute,
+      endHour: shift.endHour,
+      endMinute: shift.endMinute,
+      minFullDayHours: shift.minFullDayHours,
+      minHalfDayHours: shift.minHalfDayHours,
+      dailyGraceMinutes: shift.dailyGraceMinutes,
+    );
+
+    await saveShift(storeId, normalized);
   }
 
   Future<void> saveShift(String storeId, ShiftModel shift) async {
