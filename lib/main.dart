@@ -305,11 +305,9 @@ class _SessionGateState extends State<SessionGate> {
       return AuthScreen(onAuthenticated: _restoreSession);
     }
 
-    final isEmployeeOnly = _employee!.role == 'employee';
-
     return InactivityGuard(
-      enabled: isEmployeeOnly,
-      timeout: const Duration(minutes: 15),
+      enabled: true,
+      timeout: const Duration(hours: 1),
       onTimeout: _handleSignOut,
       child: StoreDashboardShell(
         employee: _employee!,
@@ -782,8 +780,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdminOrMgr = widget.employee.role == 'admin' ||
-        widget.employee.role == 'manager';
+    final isAdmin = widget.employee.role == 'admin';
+    final isAdminOrMgr =
+        isAdmin || widget.employee.role == 'manager';
 
     return ValueListenableBuilder<Locale>(
       valueListenable: appLocaleController,
@@ -808,10 +807,37 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                 ),
               if (isAdminOrMgr)
                 StaffScreen(currentUser: widget.employee, store: store),
-              if (isAdminOrMgr)
+              if (isAdmin)
                 StoreSettingsScreen(
                   store: store,
-                  isAdmin: widget.employee.role == 'admin',
+                  isAdmin: true,
+                ),
+            ];
+
+            final destinations = <NavigationDestination>[
+              NavigationDestination(
+                icon: const Icon(Icons.today_outlined),
+                selectedIcon: const Icon(Icons.today_rounded),
+                label: isHindi ? 'आज' : 'Today',
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                selectedIcon: const Icon(Icons.account_balance_wallet_rounded),
+                label: isAdminOrMgr
+                    ? (isHindi ? 'पेरोल' : 'Payroll')
+                    : (isHindi ? 'मेरा वेतन' : 'My Payroll'),
+              ),
+              if (isAdminOrMgr)
+                NavigationDestination(
+                  icon: const Icon(Icons.people_outline_rounded),
+                  selectedIcon: const Icon(Icons.people_rounded),
+                  label: isHindi ? 'स्टाफ़' : 'Staff',
+                ),
+              if (isAdmin)
+                NavigationDestination(
+                  icon: const Icon(Icons.settings_outlined),
+                  selectedIcon: const Icon(Icons.settings_rounded),
+                  label: isHindi ? 'स्टोर व शिफ़्ट' : 'Store & Shifts',
                 ),
             ];
 
@@ -822,7 +848,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                   ? _storeService.streamEmployees(store.storeId)
                   : const Stream.empty(),
               builder: (context, empSnap) {
-                final allEmployees = empSnap.data ?? const <EmployeeModel>[];
+                final allEmployees = (empSnap.data ?? const <EmployeeModel>[])
+                    .where((e) => isAdmin || e.role != 'admin')
+                    .toList();
                 final empByUid = <String, EmployeeModel>{
                   for (final e in allEmployees) e.uid: e,
                 };
@@ -849,7 +877,9 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                       ? _attService.streamPendingOvertimeRecords(store.storeId)
                       : const Stream.empty(),
                   builder: (context, otSnap) {
-                    final pendingOt = otSnap.data ?? const <AttendanceModel>[];
+                    final pendingOt = (otSnap.data ?? const <AttendanceModel>[])
+                        .where((r) => isAdmin || empByUid.containsKey(r.uid))
+                        .toList();
 
                     return StreamBuilder<List<AttendanceModel>>(
                       stream: isAdminOrMgr
@@ -858,7 +888,10 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                           : const Stream.empty(),
                       builder: (context, missSnap) {
                         final missingOuts =
-                            missSnap.data ?? const <AttendanceModel>[];
+                            (missSnap.data ?? const <AttendanceModel>[])
+                                .where((r) =>
+                                    isAdmin || empByUid.containsKey(r.uid))
+                                .toList();
 
                         final alertCount = pendingOt.length +
                             pendingDevices.length +
@@ -963,54 +996,7 @@ class _StoreDashboardShellState extends State<StoreDashboardShell> {
                             selectedIndex: safeIndex,
                             onDestinationSelected: (i) =>
                                 setState(() => _tabIndex = i),
-                            destinations: isAdminOrMgr
-                                ? [
-                                    NavigationDestination(
-                                      icon: const Icon(Icons.today_outlined),
-                                      selectedIcon:
-                                          const Icon(Icons.today_rounded),
-                                      label: isHindi ? 'आज' : 'Today',
-                                    ),
-                                    NavigationDestination(
-                                      icon: const Icon(Icons
-                                          .account_balance_wallet_outlined),
-                                      selectedIcon: const Icon(Icons
-                                          .account_balance_wallet_rounded),
-                                      label: isHindi ? 'पेरोल' : 'Payroll',
-                                    ),
-                                    NavigationDestination(
-                                      icon: const Icon(
-                                          Icons.people_outline_rounded),
-                                      selectedIcon:
-                                          const Icon(Icons.people_rounded),
-                                      label: isHindi ? 'स्टाफ़' : 'Staff',
-                                    ),
-                                    NavigationDestination(
-                                      icon: const Icon(Icons.settings_outlined),
-                                      selectedIcon:
-                                          const Icon(Icons.settings_rounded),
-                                      label: isHindi
-                                          ? 'स्टोर व शिफ़्ट'
-                                          : 'Store & Shifts',
-                                    ),
-                                  ]
-                                : [
-                                    NavigationDestination(
-                                      icon: const Icon(Icons.today_outlined),
-                                      selectedIcon:
-                                          const Icon(Icons.today_rounded),
-                                      label: isHindi ? 'आज' : 'Today',
-                                    ),
-                                    NavigationDestination(
-                                      icon: const Icon(Icons
-                                          .account_balance_wallet_outlined),
-                                      selectedIcon: const Icon(Icons
-                                          .account_balance_wallet_rounded),
-                                      label: isHindi
-                                          ? 'मेरा वेतन'
-                                          : 'My Payroll',
-                                    ),
-                                  ],
+                            destinations: destinations,
                           ),
                         );
                       },
