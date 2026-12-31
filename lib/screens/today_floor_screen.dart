@@ -42,10 +42,13 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   bool get _isAdmin => widget.currentUser.role == 'admin';
   bool get _isAdminOrMgr =>
       widget.currentUser.role == 'admin' || widget.currentUser.role == 'manager';
-  bool get _canEditPunches =>
-      _isAdmin ||
-      (widget.currentUser.role == 'manager' &&
-          widget.store.allowManagerPunchEdits);
+
+  bool _canEditEmployee(EmployeeModel emp) {
+    if (_isAdmin) return true;
+    if (emp.role == 'admin') return false;
+    return widget.currentUser.role == 'manager' &&
+        widget.store.allowManagerPunchEdits;
+  }
 
   bool get _isToday {
     final now = DateTime.now();
@@ -182,6 +185,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => AlertDialog(
         title: Text(_tr('Confirm Punch Out', 'पंच-आउट की पुष्टि करें')),
         content: Text(
@@ -232,6 +236,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
   }
 
   void _openOvertimeAdjustDialog(EmployeeModel emp, AttendanceModel rec) {
+    if (!_isAdmin && emp.role == 'admin') return;
     final minsCtrl = TextEditingController(
       text: rec.pendingOvertimeMinutes.toString(),
     );
@@ -240,6 +245,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
     showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final currentMins =
@@ -265,7 +271,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    '${AttendanceService.formatDateKeyWithDay(rec.date)} • +${rec.pendingOvertimeMinutes}m',
+                    '${AttendanceService.formatDateKeyWithDay(rec.date).replaceFirst(',', ', ')} • +${rec.pendingOvertimeMinutes}m',
                     style: const TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                   const SizedBox(height: 12),
@@ -442,7 +448,9 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                       stream: _storeService.streamEmployees(widget.store.storeId),
                       builder: (context, empSnap) {
                         final allEmployees =
-                            empSnap.data ?? const <EmployeeModel>[];
+                            (empSnap.data ?? const <EmployeeModel>[])
+                                .where((e) => _isAdmin || e.role != 'admin')
+                                .toList();
                         final activeStaff = allEmployees.where((e) {
                           if (e.status == 'separated') {
                             if (e.lastWorkingDate != null &&
@@ -955,19 +963,24 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     int closeM = existing?.actualCloseMinute ?? 0;
 
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
+    final prettyDialogDate = AttendanceService.formatDateKeyWithDay(dateKey)
+        .replaceFirst(',', ', ');
 
     showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final isAmClose = hasCustomClose && closeH < 12;
 
           return AlertDialog(
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             title: Row(
               children: [
                 Expanded(
                   child: Text(
-                    '${_tr("Shop Timing", "दुकान का समय")} (${AttendanceService.formatDateKeyWithDay(dateKey)})',
+                    '${_tr("Shop Timing", "दुकान का समय")} ($prettyDialogDate)',
                     style: const TextStyle(fontSize: 16),
                   ),
                 ),
@@ -977,136 +990,148 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: mode,
-                    decoration: InputDecoration(
-                      labelText: _tr('Day Schedule Mode', 'दिन का मोड'),
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'normal',
-                        child: Text(_tr('Normal Shift Hours (Default)',
-                            'सामान्य शिफ़्ट समय')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'custom_hours',
-                        child: Text(_tr(
-                            'Custom Opening / Closing Hours (Combined)',
-                            'विशेष खुलने / बंद होने का समय')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'holiday',
-                        child: Text(_tr('Full Paid Store Holiday',
-                            'पूरे दिन की पेड छुट्टी')),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setDialogState(() {
-                          mode = v;
-                          if (mode == 'custom_hours' &&
-                              !hasLateOpen &&
-                              !hasCustomClose) {
-                            hasLateOpen = true;
-                          }
-                        });
-                      }
-                    },
-                  ),
-                  if (mode == 'custom_hours') ...[
-                    const SizedBox(height: 12),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: hasLateOpen,
-                      title: Text(
-                        _tr('Shop Opened Late', 'दुकान देर से खुली'),
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      onChanged: (v) =>
-                          setDialogState(() => hasLateOpen = v ?? false),
-                    ),
-                    if (hasLateOpen)
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await _pickTime24(
-                            ctx,
-                            TimeOfDay(hour: openH, minute: openM),
-                          );
-                          if (picked != null) {
-                            setDialogState(() {
-                              openH = picked.hour;
-                              openM = picked.minute;
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.access_time_rounded, size: 17),
-                        label: Text(
-                            '${_tr("Open", "खुलने का समय")}: ${_fmt24Hour(openH, openM)}'),
-                      ),
-                    const Divider(height: 16),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: hasCustomClose,
-                      title: Text(
-                        _tr('Shop Closed Early or Late',
-                            'दुकान जल्दी या देर से बंद'),
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      onChanged: (v) =>
-                          setDialogState(() => hasCustomClose = v ?? false),
-                    ),
-                    if (hasCustomClose) ...[
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await _pickTime24(
-                            ctx,
-                            TimeOfDay(hour: closeH, minute: closeM),
-                          );
-                          if (picked != null) {
-                            setDialogState(() {
-                              closeH = picked.hour;
-                              closeM = picked.minute;
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.access_time_rounded, size: 17),
-                        label: Text(
-                            '${_tr("Close", "बंद होने का समय")}: ${_fmt24Hour(closeH, closeM)}'),
-                      ),
-                      if (isAmClose)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            _tr('Note: AM time selected.',
-                                'नोट: सुबह (AM) का समय चुना गया है।'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.red.shade700,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ],
-                  if (mode != 'normal') ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: reasonCtrl,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      value: mode,
                       decoration: InputDecoration(
-                        labelText: _tr('Reason', 'कारण'),
+                        labelText: _tr('Day Schedule Mode', 'दिन का मोड'),
                         border: const OutlineInputBorder(),
                       ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'normal',
+                          child: Text(
+                            _tr('Normal Shift Hours (Default)',
+                                'सामान्य शिफ़्ट समय'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'custom_hours',
+                          child: Text(
+                            _tr('Custom Open / Close Hours',
+                                'विशेष खुलने / बंद होने का समय'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'holiday',
+                          child: Text(
+                            _tr('Full Paid Store Holiday',
+                                'पूरे दिन की पेड छुट्टी'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setDialogState(() {
+                            mode = v;
+                            if (mode == 'custom_hours' &&
+                                !hasLateOpen &&
+                                !hasCustomClose) {
+                              hasLateOpen = true;
+                            }
+                          });
+                        }
+                      },
                     ),
+                    if (mode == 'custom_hours') ...[
+                      const SizedBox(height: 12),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: hasLateOpen,
+                        title: Text(
+                          _tr('Shop Opened Late', 'दुकान देर से खुली'),
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        onChanged: (v) =>
+                            setDialogState(() => hasLateOpen = v ?? false),
+                      ),
+                      if (hasLateOpen)
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await _pickTime24(
+                              ctx,
+                              TimeOfDay(hour: openH, minute: openM),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                openH = picked.hour;
+                                openM = picked.minute;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.access_time_rounded, size: 17),
+                          label: Text(
+                              '${_tr("Open", "खुलने का समय")}: ${_fmt24Hour(openH, openM)}'),
+                        ),
+                      const Divider(height: 16),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: hasCustomClose,
+                        title: Text(
+                          _tr('Shop Closed Early or Late',
+                              'दुकान जल्दी या देर से बंद'),
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        onChanged: (v) =>
+                            setDialogState(() => hasCustomClose = v ?? false),
+                      ),
+                      if (hasCustomClose) ...[
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await _pickTime24(
+                              ctx,
+                              TimeOfDay(hour: closeH, minute: closeM),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                closeH = picked.hour;
+                                closeM = picked.minute;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.access_time_rounded, size: 17),
+                          label: Text(
+                              '${_tr("Close", "बंद होने का समय")}: ${_fmt24Hour(closeH, closeM)}'),
+                        ),
+                        if (isAmClose)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              _tr('Note: AM time selected.',
+                                  'नोट: सुबह (AM) का समय चुना गया है।'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.red.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                    if (mode != 'normal') ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: reasonCtrl,
+                        decoration: InputDecoration(
+                          labelText: _tr('Reason', 'कारण'),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             actions: [
@@ -1284,6 +1309,8 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
       }
     }
 
+    final canEditThisEmp = _canEditEmployee(emp);
+
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
@@ -1334,7 +1361,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(subLine, style: const TextStyle(fontSize: 12)),
-            if (rec != null && rec.hasPendingOvertime && _isAdminOrMgr)
+            if (rec != null && rec.hasPendingOvertime && canEditThisEmp)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: ActionChip(
@@ -1353,7 +1380,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
               ),
           ],
         ),
-        trailing: _canEditPunches
+        trailing: canEditThisEmp
             ? IconButton(
                 tooltip: _tr('Edit / Manual Attendance', 'हाज़िरी संपादित करें'),
                 icon: const Icon(Icons.edit_calendar_outlined,
@@ -1372,6 +1399,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
     AttendanceModel? existing,
     String dateKey,
   ) {
+    if (!_canEditEmployee(emp)) return;
     String status = existing?.status ?? 'present';
     TimeOfDay? inTime = existing?.punchInTime != null
         ? TimeOfDay.fromDateTime(existing!.punchInTime!)
@@ -1386,13 +1414,14 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
 
     showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Row(
             children: [
               Expanded(
                 child: Text(
-                  '${emp.fullName} (${AttendanceService.formatDateKeyWithDay(dateKey)})',
+                  '${emp.fullName} (${AttendanceService.formatDateKeyWithDay(dateKey).replaceFirst(',', ', ')})',
                   style: const TextStyle(fontSize: 16),
                 ),
               ),
@@ -1407,6 +1436,7 @@ class _TodayFloorScreenState extends State<TodayFloorScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   value: status,
                   decoration: InputDecoration(
                     labelText: _tr('Attendance Status', 'हाज़िरी स्थिति'),
