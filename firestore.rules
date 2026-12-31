@@ -73,24 +73,40 @@ service cloud.firestore {
         allow write: if isStoreAdminOrManager(storeId);
       }
 
-      // Attendance
+      // Attendance: Managers cannot read/modify Admin attendance records
       match /attendance/{recordId} {
+        function isAdminAttendanceDoc(data) {
+          return data.uid == get(/databases/$(database)/documents/stores/$(storeId)).data.ownerUid ||
+                 (exists(/databases/$(database)/documents/users/$(data.uid)) &&
+                  get(/databases/$(database)/documents/users/$(data.uid)).data.role == 'admin');
+        }
+
         allow read: if isSignedIn() && (
-          isStoreAdminOrManager(storeId) ||
-          resource.data.uid == request.auth.uid
+          isStoreAdmin(storeId) ||
+          resource.data.uid == request.auth.uid ||
+          (isStoreAdminOrManager(storeId) && !isAdminAttendanceDoc(resource.data))
         );
         allow create: if isSignedIn() && (
-          isStoreAdminOrManager(storeId) ||
-          request.resource.data.uid == request.auth.uid
+          isStoreAdmin(storeId) ||
+          request.resource.data.uid == request.auth.uid ||
+          (isStoreAdminOrManager(storeId) && !isAdminAttendanceDoc(request.resource.data))
         );
         allow update: if isSignedIn() && (
-          isStoreAdminOrManager(storeId) ||
+          isStoreAdmin(storeId) ||
+          (
+            isStoreAdminOrManager(storeId) &&
+            !isAdminAttendanceDoc(resource.data) &&
+            !isAdminAttendanceDoc(request.resource.data) &&
+            request.resource.data.uid == resource.data.uid
+          ) ||
           (
             resource.data.uid == request.auth.uid &&
             resource.data.isManualOverride != true
           )
         );
-        allow delete: if isStoreAdmin(storeId);
+        allow delete: if isStoreAdmin(storeId) || (
+          isStoreAdminOrManager(storeId) && !isAdminAttendanceDoc(resource.data)
+        );
       }
 
       // Transactions: loan_rec_* salary deductions are Admin-only
@@ -109,7 +125,7 @@ service cloud.firestore {
         );
       }
 
-      // Loans & Monthly Loan Ledger: strictly Admin-only (hidden from employees & managers)
+      // Loans & Monthly Loan Ledger: strictly Admin-only
       match /advance_loans/{loanId} {
         allow read, write: if isStoreAdmin(storeId);
       }
@@ -118,7 +134,7 @@ service cloud.firestore {
         allow read, write: if isStoreAdmin(storeId);
       }
 
-      // Locked Payroll Snapshots: Admin-only write; staff read if store setting permits
+      // Locked Payroll Snapshots
       match /payroll_snapshots/{snapshotId} {
         allow read: if isSignedIn() && (
           isStoreAdminOrManager(storeId) ||
