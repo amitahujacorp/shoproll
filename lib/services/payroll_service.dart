@@ -691,8 +691,9 @@ class PayrollService {
 
     final now = DateTime.now();
     final todayStr = AttendanceService.formatDateKey(now);
-    final effectiveJoinDate =
-        emp.joinDate.trim().isNotEmpty ? emp.joinDate.trim() : todayStr;
+    final rawJoinDate = emp.joinDate.trim();
+    final hasJoinDate = rawJoinDate.isNotEmpty;
+    final effectiveJoinDate = hasJoinDate ? rawJoinDate : todayStr;
 
     int presentDays = 0;
     int halfDays = 0;
@@ -870,7 +871,8 @@ class PayrollService {
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-01';
     final monthEndKey =
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${daysInMonth.toString().padLeft(2, '0')}';
-    final isFullTenureMonth = effectiveJoinDate.compareTo(monthStartKey) <= 0 &&
+    final isFullTenureMonth = hasJoinDate &&
+        effectiveJoinDate.compareTo(monthStartKey) <= 0 &&
         (emp.lastWorkingDate == null ||
             emp.lastWorkingDate!.isEmpty ||
             emp.lastWorkingDate!.compareTo(monthEndKey) >= 0);
@@ -882,7 +884,8 @@ class PayrollService {
       final dateStr =
           '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
 
-      if (dateStr.compareTo(effectiveJoinDate) < 0) continue;
+      if (hasJoinDate && dateStr.compareTo(effectiveJoinDate) < 0) continue;
+      if (!hasJoinDate && empAtt.isEmpty) continue;
       if (emp.lastWorkingDate != null &&
           emp.lastWorkingDate!.isNotEmpty &&
           dateStr.compareTo(emp.lastWorkingDate!) > 0) {
@@ -915,6 +918,10 @@ class PayrollService {
     }
 
     final totalPaidOffs = explicitPaidOffs + autoOffAndHolidayCount;
+    final hasAnyAttendanceOrLeave = presentDays > 0 ||
+        halfDays > 0 ||
+        explicitPaidOffs > 0 ||
+        approvedLeaves > 0;
     final rawPayableDays =
         presentDays + (halfDays * 0.5) + totalPaidOffs + approvedLeaves;
     final payableDays =
@@ -945,16 +952,20 @@ class PayrollService {
     final chargeableShortfallMins =
         (poolUsedMins - effectivePool).clamp(0, 100000);
 
-    // Deduction-based fixed-30 for full-tenure months: 30- and 31-day full
-    // months pay exact monthlyBaseSalary, while absences/half-days deduct 1/30.
-    final useDeductionBase =
-        store.payrollDivisorMode == 'fixed_30' && isFullTenureMonth;
-    final exactBasePay = useDeductionBase
-        ? ((emp.monthlyBaseSalary - ((absentDays + (halfDays * 0.5)) * perDayRate))
-                .clamp(0.0, emp.monthlyBaseSalary)) +
-            (subHalfHourlyCreditHours * hourlyBaseRate)
-        : (payableDays * perDayRate) +
-            (subHalfHourlyCreditHours * hourlyBaseRate);
+    // Deduction-based fixed-30 for full-tenure months with active attendance:
+    // avoids crediting a full month's salary when an employee has zero days.
+    final useDeductionBase = store.payrollDivisorMode == 'fixed_30' &&
+        isFullTenureMonth &&
+        hasAnyAttendanceOrLeave;
+    final exactBasePay = !hasAnyAttendanceOrLeave && autoOffAndHolidayCount == 0
+        ? (subHalfHourlyCreditHours * hourlyBaseRate)
+        : useDeductionBase
+            ? ((emp.monthlyBaseSalary -
+                        ((absentDays + (halfDays * 0.5)) * perDayRate))
+                    .clamp(0.0, emp.monthlyBaseSalary)) +
+                (subHalfHourlyCreditHours * hourlyBaseRate)
+            : (payableDays * perDayRate) +
+                (subHalfHourlyCreditHours * hourlyBaseRate);
     final exactWeeklyOffExtraPay =
         weeklyOffExtraHours * hourlyBaseRate * store.extraPayMultiplier;
     final exactOvertimePay = (approvedOtMins / 60.0) * hourlyBaseRate;
