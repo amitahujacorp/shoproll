@@ -26,6 +26,7 @@ class StoreModel {
   final bool allowManagerPunchEdits;
   final bool requireOvertimeApproval;
   final bool showEarningsToEmployees;
+  final bool allowManagerOthersPayroll;
 
   const StoreModel({
     required this.storeId,
@@ -55,6 +56,7 @@ class StoreModel {
     this.allowManagerPunchEdits = true,
     this.requireOvertimeApproval = true,
     this.showEarningsToEmployees = true,
+    this.allowManagerOthersPayroll = false,
   });
 
   factory StoreModel.fromMap(String id, Map<String, dynamic> map) {
@@ -98,6 +100,7 @@ class StoreModel {
       allowManagerPunchEdits: map['allowManagerPunchEdits'] != false,
       requireOvertimeApproval: map['requireOvertimeApproval'] != false,
       showEarningsToEmployees: map['showEarningsToEmployees'] != false,
+      allowManagerOthersPayroll: map['allowManagerOthersPayroll'] == true,
     );
   }
 
@@ -131,6 +134,7 @@ class StoreModel {
       'allowManagerPunchEdits': allowManagerPunchEdits,
       'requireOvertimeApproval': requireOvertimeApproval,
       'showEarningsToEmployees': showEarningsToEmployees,
+      'allowManagerOthersPayroll': allowManagerOthersPayroll,
     };
     if (setupKey != null) {
       data['setupKey'] = setupKey;
