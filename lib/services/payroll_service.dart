@@ -686,6 +686,10 @@ class PayrollService {
     final hourlyBaseRate =
         standardShiftHours > 0 ? perDayRate / standardShiftHours : 0.0;
 
+    final isWorkingDaysMode = store.payrollDivisorMode == 'working_days' &&
+        (emp.payrollDivisorOverride == null ||
+            emp.payrollDivisorOverride! <= 0);
+
     final empAtt = allAttendance.where((a) => a.uid == emp.uid).toList();
     final empTx = allTransactions.where((t) => t.uid == emp.uid).toList();
 
@@ -877,7 +881,12 @@ class PayrollService {
             emp.lastWorkingDate!.isEmpty ||
             emp.lastWorkingDate!.compareTo(monthEndKey) >= 0);
 
-    int autoOffAndHolidayCount = 0;
+    final attendedEquivalent = presentDays + (halfDays * 0.5);
+    final hasWorkedOrLeave =
+        attendedEquivalent > 0 || explicitPaidOffs > 0 || approvedLeaves > 0;
+
+    int autoWeeklyOffCount = 0;
+    int autoHolidayCount = 0;
 
     for (int d = 1; d <= lastDayToCount; d++) {
       final dt = DateTime(year, month, d);
@@ -899,6 +908,10 @@ class PayrollService {
       final isHoliday = dayOverrides[dateStr]?['type']?.toString() == 'holiday';
 
       if (isWeeklyOff) {
+        // Under working_days (e.g. /26), weekly offs are already excluded from
+        // the divisor, so only exact worked days + holidays/leaves are paid.
+        if (isWorkingDaysMode) continue;
+
         final prevKey = AttendanceService.formatDateKey(
           dt.subtract(const Duration(days: 1)),
         );
@@ -908,22 +921,31 @@ class PayrollService {
         final sandwichedByAbsent =
             absentDates.contains(prevKey) && absentDates.contains(nextKey);
         if (!sandwichedByAbsent && !absentDates.contains(dateStr)) {
-          autoOffAndHolidayCount++;
+          autoWeeklyOffCount++;
           creditedOffDates.add(dateStr);
         }
       } else if (isHoliday && !recordedDates.contains(dateStr)) {
-        autoOffAndHolidayCount++;
-        creditedOffDates.add(dateStr);
+        if (hasWorkedOrLeave) {
+          autoHolidayCount++;
+          creditedOffDates.add(dateStr);
+        }
       }
     }
 
-    final totalPaidOffs = explicitPaidOffs + autoOffAndHolidayCount;
-    final hasAnyAttendanceOrLeave = presentDays > 0 ||
-        halfDays > 0 ||
-        explicitPaidOffs > 0 ||
-        approvedLeaves > 0;
-    final rawPayableDays =
-        presentDays + (halfDays * 0.5) + totalPaidOffs + approvedLeaves;
+    // For 30-day / calendar-day divisors: require >= 3 worked day-equivalents
+    // before unlocking weekly offs, capped at ceil(attended / 5) so 1-2 day
+    // stints get 0 auto-offs while a loyal worker with 20 days keeps all 4.
+    int effectiveAutoWeeklyOffs = 0;
+    if (!isWorkingDaysMode && attendedEquivalent >= 3.0) {
+      final earnedOffCap = (attendedEquivalent / 5.0).ceil();
+      effectiveAutoWeeklyOffs = autoWeeklyOffCount < earnedOffCap
+          ? autoWeeklyOffCount
+          : earnedOffCap;
+    }
+
+    final totalPaidOffs =
+        explicitPaidOffs + effectiveAutoWeeklyOffs + autoHolidayCount;
+    final rawPayableDays = attendedEquivalent + totalPaidOffs + approvedLeaves;
     final payableDays =
         rawPayableDays > divisorDays ? divisorDays.toDouble() : rawPayableDays;
 
@@ -953,15 +975,19 @@ class PayrollService {
         (poolUsedMins - effectivePool).clamp(0, 100000);
 
     // Deduction-based fixed-30 for full-tenure months with active attendance:
-    // avoids crediting a full month's salary when an employee has zero days.
+    // 30- and 31-day full months pay exact monthlyBaseSalary, while absences,
+    // half-days, and unearned weekly offs deduct 1/30 per day.
+    final unearnedWeeklyOffs = (autoWeeklyOffCount - effectiveAutoWeeklyOffs)
+        .clamp(0, 31);
     final useDeductionBase = store.payrollDivisorMode == 'fixed_30' &&
         isFullTenureMonth &&
-        hasAnyAttendanceOrLeave;
-    final exactBasePay = !hasAnyAttendanceOrLeave && autoOffAndHolidayCount == 0
+        hasWorkedOrLeave;
+    final exactBasePay = !hasWorkedOrLeave
         ? (subHalfHourlyCreditHours * hourlyBaseRate)
         : useDeductionBase
             ? ((emp.monthlyBaseSalary -
-                        ((absentDays + (halfDays * 0.5)) * perDayRate))
+                        ((absentDays + unearnedWeeklyOffs + (halfDays * 0.5)) *
+                            perDayRate))
                     .clamp(0.0, emp.monthlyBaseSalary)) +
                 (subHalfHourlyCreditHours * hourlyBaseRate)
             : (payableDays * perDayRate) +
