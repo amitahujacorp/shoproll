@@ -608,6 +608,15 @@ class PayrollService {
     );
   }
 
+  String? _normalizeDateKey(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) return null;
+    return AttendanceService.formatDateKey(parsed);
+  }
+
   DateTime _normalizeEnd(DateTime start, int hour, int minute) {
     var dt = DateTime(start.year, start.month, start.day, hour, minute);
     if (!dt.isAfter(start)) {
@@ -695,9 +704,13 @@ class PayrollService {
 
     final now = DateTime.now();
     final todayStr = AttendanceService.formatDateKey(now);
-    final rawJoinDate = emp.joinDate.trim();
-    final hasJoinDate = rawJoinDate.isNotEmpty;
-    final effectiveJoinDate = hasJoinDate ? rawJoinDate : todayStr;
+    final currentMonthKey = formatMonthKey(now);
+    final isCurrentMonth = monthKey == currentMonthKey;
+
+    final normalizedJoinDate = _normalizeDateKey(emp.joinDate);
+    final hasJoinDate = normalizedJoinDate != null;
+    final effectiveJoinDate = normalizedJoinDate ?? todayStr;
+    final normalizedLastWorkingDate = _normalizeDateKey(emp.lastWorkingDate);
 
     int presentDays = 0;
     int halfDays = 0;
@@ -720,6 +733,12 @@ class PayrollService {
     final absentDates = <String>{};
 
     for (final a in empAtt) {
+      if (hasJoinDate && a.date.compareTo(effectiveJoinDate) < 0) continue;
+      if (normalizedLastWorkingDate != null &&
+          a.date.compareTo(normalizedLastWorkingDate) > 0) {
+        continue;
+      }
+
       recordedDates.add(a.date);
       final dayDate = _parseDate(a.date, now);
       final isScheduledWeeklyOff = emp.weeklyPaidOffDay >= 1 &&
@@ -868,8 +887,7 @@ class PayrollService {
     final year = int.tryParse(parts[0]) ?? now.year;
     final month = int.tryParse(parts[1]) ?? now.month;
     final daysInMonth = DateTime(year, month + 1, 0).day;
-    final lastDayToCount =
-        (year == now.year && month == now.month) ? now.day : daysInMonth;
+    final lastDayToCount = isCurrentMonth ? now.day : daysInMonth;
 
     final monthStartKey =
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-01';
@@ -877,9 +895,8 @@ class PayrollService {
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${daysInMonth.toString().padLeft(2, '0')}';
     final isFullTenureMonth = hasJoinDate &&
         effectiveJoinDate.compareTo(monthStartKey) <= 0 &&
-        (emp.lastWorkingDate == null ||
-            emp.lastWorkingDate!.isEmpty ||
-            emp.lastWorkingDate!.compareTo(monthEndKey) >= 0);
+        (normalizedLastWorkingDate == null ||
+            normalizedLastWorkingDate.compareTo(monthEndKey) >= 0);
 
     final attendedEquivalent = presentDays + (halfDays * 0.5);
     final hasWorkedOrLeave =
@@ -895,9 +912,8 @@ class PayrollService {
 
       if (hasJoinDate && dateStr.compareTo(effectiveJoinDate) < 0) continue;
       if (!hasJoinDate && empAtt.isEmpty) continue;
-      if (emp.lastWorkingDate != null &&
-          emp.lastWorkingDate!.isNotEmpty &&
-          dateStr.compareTo(emp.lastWorkingDate!) > 0) {
+      if (normalizedLastWorkingDate != null &&
+          dateStr.compareTo(normalizedLastWorkingDate) > 0) {
         continue;
       }
       if (creditedOffDates.contains(dateStr)) continue;
@@ -907,25 +923,24 @@ class PayrollService {
           dt.weekday == emp.weeklyPaidOffDay;
       final isHoliday = dayOverrides[dateStr]?['type']?.toString() == 'holiday';
 
+      final prevKey = AttendanceService.formatDateKey(
+        dt.subtract(const Duration(days: 1)),
+      );
+      final nextKey = AttendanceService.formatDateKey(
+        dt.add(const Duration(days: 1)),
+      );
+      final sandwichedByAbsent =
+          absentDates.contains(prevKey) && absentDates.contains(nextKey);
+
       if (isWeeklyOff) {
-        // Under working_days (e.g. /26), weekly offs are already excluded from
-        // the divisor, so only exact worked days + holidays/leaves are paid.
         if (isWorkingDaysMode) continue;
 
-        final prevKey = AttendanceService.formatDateKey(
-          dt.subtract(const Duration(days: 1)),
-        );
-        final nextKey = AttendanceService.formatDateKey(
-          dt.add(const Duration(days: 1)),
-        );
-        final sandwichedByAbsent =
-            absentDates.contains(prevKey) && absentDates.contains(nextKey);
         if (!sandwichedByAbsent && !absentDates.contains(dateStr)) {
           autoWeeklyOffCount++;
           creditedOffDates.add(dateStr);
         }
       } else if (isHoliday && !recordedDates.contains(dateStr)) {
-        if (hasWorkedOrLeave) {
+        if (hasWorkedOrLeave && !sandwichedByAbsent) {
           autoHolidayCount++;
           creditedOffDates.add(dateStr);
         }
@@ -933,8 +948,7 @@ class PayrollService {
     }
 
     // For 30-day / calendar-day divisors: require >= 3 worked day-equivalents
-    // before unlocking weekly offs, capped at ceil(attended / 5) so 1-2 day
-    // stints get 0 auto-offs while a loyal worker with 20 days keeps all 4.
+    // before unlocking weekly offs, capped at ceil(attended / 5).
     int effectiveAutoWeeklyOffs = 0;
     if (!isWorkingDaysMode && attendedEquivalent >= 3.0) {
       final earnedOffCap = (attendedEquivalent / 5.0).ceil();
@@ -974,14 +988,14 @@ class PayrollService {
     final chargeableShortfallMins =
         (poolUsedMins - effectivePool).clamp(0, 100000);
 
-    // Deduction-based fixed-30 for full-tenure months with active attendance:
-    // 30- and 31-day full months cap base pay at monthlyBaseSalary, while
-    // absences, half-days, and unearned weekly offs deduct 1/30 per day.
+    // Deduction-based fixed-30 only applies to completed/locked full-tenure
+    // months with active attendance; open current months use earned accrual.
     final unearnedWeeklyOffs =
         (autoWeeklyOffCount - effectiveAutoWeeklyOffs).clamp(0, 31);
     final useDeductionBase = store.payrollDivisorMode == 'fixed_30' &&
         isFullTenureMonth &&
-        hasWorkedOrLeave;
+        hasWorkedOrLeave &&
+        (!isCurrentMonth || isMonthLocked);
     final exactBasePay = !hasWorkedOrLeave
         ? (subHalfHourlyCreditHours * hourlyBaseRate)
         : useDeductionBase
