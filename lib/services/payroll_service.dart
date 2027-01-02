@@ -975,10 +975,10 @@ class PayrollService {
         (poolUsedMins - effectivePool).clamp(0, 100000);
 
     // Deduction-based fixed-30 for full-tenure months with active attendance:
-    // 30- and 31-day full months pay exact monthlyBaseSalary, while absences,
-    // half-days, and unearned weekly offs deduct 1/30 per day.
-    final unearnedWeeklyOffs = (autoWeeklyOffCount - effectiveAutoWeeklyOffs)
-        .clamp(0, 31);
+    // 30- and 31-day full months cap base pay at monthlyBaseSalary, while
+    // absences, half-days, and unearned weekly offs deduct 1/30 per day.
+    final unearnedWeeklyOffs =
+        (autoWeeklyOffCount - effectiveAutoWeeklyOffs).clamp(0, 31);
     final useDeductionBase = store.payrollDivisorMode == 'fixed_30' &&
         isFullTenureMonth &&
         hasWorkedOrLeave;
@@ -992,6 +992,7 @@ class PayrollService {
                 (subHalfHourlyCreditHours * hourlyBaseRate)
             : (payableDays * perDayRate) +
                 (subHalfHourlyCreditHours * hourlyBaseRate);
+    final cappedBasePay = exactBasePay.clamp(0.0, emp.monthlyBaseSalary);
     final exactWeeklyOffExtraPay =
         weeklyOffExtraHours * hourlyBaseRate * store.extraPayMultiplier;
     final exactOvertimePay = (approvedOtMins / 60.0) * hourlyBaseRate;
@@ -1016,7 +1017,7 @@ class PayrollService {
       }
     }
 
-    final earnedBasePay = exactBasePay.roundToDouble();
+    final earnedBasePay = cappedBasePay.roundToDouble();
     final weeklyOffExtraPay = exactWeeklyOffExtraPay.roundToDouble();
     final overtimePay = exactOvertimePay.roundToDouble();
 
